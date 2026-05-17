@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Honduran Isles — A Game of Conquest</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Crimson+Text:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;overflow:hidden;background:#07101e}
+body{font-family:'Cinzel',serif;color:#e8e0d0}
+@keyframes diceShake{0%{transform:rotate(-12deg)scale(1.1)}100%{transform:rotate(12deg)scale(0.9)}}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:.85}}
+@keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes narratorPulse{0%,100%{box-shadow:0 0 8px rgba(255,213,79,.2)}50%{box-shadow:0 0 20px rgba(255,213,79,.5)}}
+@keyframes legendGlow{0%,100%{text-shadow:0 0 6px currentColor}50%{text-shadow:0 0 14px currentColor}}
+@keyframes bonusPulse{0%,100%{opacity:.7}50%{opacity:1}}
+@keyframes conquestFlash{0%{opacity:.8}100%{opacity:0}}
+@keyframes fortifyShimmer{0%{stroke-dashoffset:0}100%{stroke-dashoffset:20}}
+@keyframes selPulse{0%,100%{stroke-opacity:.6;stroke-width:3}50%{stroke-opacity:1;stroke-width:4.5}}
+.modal{animation:slideUp .25s ease-out}
+.btn{cursor:pointer;font-family:'Cinzel',serif;font-weight:700;border-radius:8px;transition:filter .15s,transform .1s}
+.btn:hover{filter:brightness(1.25);transform:translateY(-1px)}.btn:active{transform:translateY(0)}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:#0a1628}::-webkit-scrollbar-thumb{background:#2a4060;border-radius:3px}
+</style>
+</head>
+<body><div id="root"></div>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script type="text/babel">
+const {useState,useEffect,useCallback,useRef,useMemo}=React;
+const Narrator=(()=>{let voice=null,ready=false;const pick=a=>a[Math.floor(Math.random()*a.length)];const load=()=>{const v=window.speechSynthesis?.getVoices()||[];const p=['Daniel','Thomas','James','Google UK English Male','Microsoft David','Alex','Fred'];for(const n of p){const f=v.find(x=>x.name.includes(n)&&x.lang.startsWith('en'));if(f){voice=f;break;}}if(!voice)voice=v.find(x=>x.lang.startsWith('en')&&x.name.toLowerCase().includes('male'))||v.find(x=>x.lang.startsWith('en'))||v[0];ready=!!voice;};if(window.speechSynthesis){load();window.speechSynthesis.onvoiceschanged=load;setTimeout(load,500);}const say=(t,o={})=>{if(!window.speechSynthesis)return;if(!ready)load();window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);if(voice)u.voice=voice;u.pitch=o.pitch||.7;u.rate=o.rate||.85;u.volume=o.volume||.9;window.speechSynthesis.speak(u);};const L={gameStart:["Ahoy General! The islands await!","Weigh anchor! Arrr!"],turnStart:["Yer turn! Deploy wisely!","The tide turns!"],deployDone:["Troops deployed! Draw steel!"],combatStart:n=>[`Battle for ${n}!`],diceWin:["Ha harrr!","Davy Jones tips his hat!"],diceLose:["Blast! Cursed dice!"],conquered:n=>[`${n} falls!`,`Pour the rum!`],continentCaptured:n=>[`All of ${n} be yers!`],retreat:["Fall back!"],noTroops:["Not enough souls!"],cardEarned:["A card!"],cardTrade:b=>[`${b} soldiers!`],fortify:["Movin' troops!"],endTurn:["Turn's over!"],aiConquer:n=>[`${n} moves!`],aiHold:n=>[`${n} held.`],victory:["VICTORY! All hail!"],defeat:n=>[`${n} won!`]};return{say,gameStart:()=>say(pick(L.gameStart)),turnStart:()=>say(pick(L.turnStart)),deployDone:()=>say(pick(L.deployDone)),combatStart:n=>say(pick(L.combatStart(n)),{rate:.9}),diceWin:()=>say(pick(L.diceWin),{rate:.95}),diceLose:()=>say(pick(L.diceLose),{rate:.8}),conquered:n=>say(pick(L.conquered(n)),{rate:.85,pitch:.6}),continentCaptured:n=>say(pick(L.continentCaptured(n)),{rate:.8,pitch:.55}),retreat:()=>say(pick(L.retreat)),noTroops:()=>say(pick(L.noTroops)),cardEarned:()=>say(pick(L.cardEarned)),cardTrade:b=>say(pick(L.cardTrade(b))),fortify:()=>say(pick(L.fortify)),endTurn:()=>say(pick(L.endTurn)),aiConquer:n=>say(pick(L.aiConquer(n)),{rate:.9}),aiHold:n=>say(pick(L.aiHold(n))),victory:()=>say(pick(L.victory),{rate:.75,pitch:.5}),defeat:n=>say(pick(L.defeat(n)),{rate:.75,pitch:.5})};})();
+const SFX=(()=>{let ctx=null;const I=()=>{if(!ctx)ctx=new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume();return ctx;};const N=(d,v=.3)=>{const c=I(),l=c.sampleRate*d,b=c.createBuffer(1,l,c.sampleRate),dt=b.getChannelData(0);for(let i=0;i<l;i++)dt[i]=(Math.random()*2-1)*v;return b;};const P=fn=>{try{fn(I());}catch(e){}};return{diceRoll:()=>P(c=>{const s=c.createBufferSource();s.buffer=N(.08,.4);const f=c.createBiquadFilter();f.type='bandpass';f.frequency.value=2000+Math.random()*3000;f.Q.value=2;const g=c.createGain();g.gain.setValueAtTime(.25,c.currentTime);g.gain.exponentialRampToValueAtTime(.01,c.currentTime+.08);s.connect(f);f.connect(g);g.connect(c.destination);s.start();}),diceTick:()=>P(c=>{const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=800+Math.random()*1200;g.gain.setValueAtTime(.08,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.04);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.04);}),troopPlace:()=>P(c=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(320,c.currentTime);o.frequency.exponentialRampToValueAtTime(120,c.currentTime+.1);g.gain.setValueAtTime(.3,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.12);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.12);}),attackHit:()=>P(c=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(200,c.currentTime);o.frequency.exponentialRampToValueAtTime(60,c.currentTime+.15);g.gain.setValueAtTime(.4,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.2);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.2);}),conquered:()=>P(c=>{const t=c.currentTime;[523,659,784,1047].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sawtooth';o.frequency.value=f;const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=3000;g.gain.setValueAtTime(0,t+i*.08);g.gain.linearRampToValueAtTime(.12,t+i*.08+.04);g.gain.exponentialRampToValueAtTime(.001,t+i*.08+.45);o.connect(fl);fl.connect(g);g.connect(c.destination);o.start(t+i*.08);o.stop(t+i*.08+.5);});}),cardEarned:()=>P(c=>{const t=c.currentTime;[1318,1760,2093].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t+i*.06);g.gain.linearRampToValueAtTime(.15,t+i*.06+.02);g.gain.exponentialRampToValueAtTime(.001,t+i*.06+.35);o.connect(g);g.connect(c.destination);o.start(t+i*.06);o.stop(t+i*.06+.4);});}),cardTrade:()=>P(c=>{const t=c.currentTime;for(let i=0;i<6;i++){const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=1200+i*200+Math.random()*300;g.gain.setValueAtTime(0,t+i*.04);g.gain.linearRampToValueAtTime(.1,t+i*.04+.01);g.gain.exponentialRampToValueAtTime(.001,t+i*.04+.2);o.connect(g);g.connect(c.destination);o.start(t+i*.04);o.stop(t+i*.04+.25);}}),victory:()=>P(c=>{const t=c.currentTime;[523,659,784,1047,1319,1568,2093].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sawtooth';o.frequency.value=f;const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=2500;g.gain.setValueAtTime(0,t+i*.12);g.gain.linearRampToValueAtTime(i===6?.18:.1,t+i*.12+.05);g.gain.exponentialRampToValueAtTime(.001,t+i*.12+(i===6?1.2:.3));o.connect(fl);fl.connect(g);g.connect(c.destination);o.start(t+i*.12);o.stop(t+i*.12+(i===6?1.5:.35));});}),defeat:()=>P(c=>{const t=c.currentTime;[392,349,311,261,196].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sawtooth';o.frequency.value=f;const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.value=1200;g.gain.setValueAtTime(0,t+i*.2);g.gain.linearRampToValueAtTime(.12,t+i*.2+.05);g.gain.exponentialRampToValueAtTime(.001,t+i*.2+(i===4?1.5:.4));o.connect(fl);fl.connect(g);g.connect(c.destination);o.start(t+i*.2);o.stop(t+i*.2+(i===4?1.8:.5));});}),click:()=>P(c=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(660,c.currentTime);o.frequency.exponentialRampToValueAtTime(440,c.currentTime+.06);g.gain.setValueAtTime(.12,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.06);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.06);}),turnStart:()=>P(c=>{const t=c.currentTime;[440,554,659].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t+i*.1);g.gain.linearRampToValueAtTime(.15,t+i*.1+.03);g.gain.exponentialRampToValueAtTime(.001,t+i*.1+.5);o.connect(g);g.connect(c.destination);o.start(t+i*.1);o.stop(t+i*.1+.55);});}),retreat:()=>P(c=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.setValueAtTime(300,c.currentTime);o.frequency.exponentialRampToValueAtTime(80,c.currentTime+.3);g.gain.setValueAtTime(.25,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+.35);o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.4);})};})();
+
+/* ═══════════════════════════════════════════════════════
+   TERRITORY MAP — Organic Caribbean-inspired shapes
+   Inspired by: Jamaica parishes, Cuba provinces,
+   Hispaniola, Puerto Rico municipios, Barbados parishes
+   ═══════════════════════════════════════════════════════ */
+const TD=[
+  // ═══ ISLA TIGRE (0-3) — Inspired by Dominica. Pear-shaped, 3 parishes + offshore cay ═══
+  // 0: Western parish — wraps the west coast
+  {p:"M92,152 Q78,165 65,190 Q58,215 62,238 Q68,258 82,270 L120,248 Q130,225 128,198 Q126,175 118,158 Z",cx:92,cy:210,c:0},
+  // 1: Northern parish — caps the top
+  {p:"M92,152 L118,158 Q135,148 158,142 Q180,138 198,145 Q215,155 222,172 L168,195 Q148,182 128,178 Q108,172 92,176 Z",cx:148,cy:165,c:0,ndy:-20},
+  // 2: Eastern parish — large eastern slope
+  {p:"M222,172 Q228,192 225,218 Q220,248 208,268 Q192,284 168,290 Q140,288 118,278 L82,270 L120,248 Q130,225 128,198 Q126,175 128,178 Q148,182 168,195 Z",cx:170,cy:232,c:0},
+  // 3: Cayo Tigre — small offshore island SE
+  {p:"M238,288 Q228,292 222,305 Q220,318 228,328 Q238,335 252,332 Q262,325 264,312 Q262,298 252,290 Z",cx:242,cy:312,c:0},
+
+  // ═══ ARCHIPIÉLAGO DEL SOL (4-9) — Inspired by Cuba. Long crescent, diagonal internal borders ═══
+  // 4: Punta Oeste — western tip
+  {p:"M262,168 Q255,180 252,198 Q250,218 258,235 Q268,248 282,255 L310,220 Q298,198 292,178 Q288,162 280,155 Z",cx:275,cy:208,c:1,ndy:-20},
+  // 5: Playa Dorada — north-center (shares diagonal border with 6)
+  {p:"M280,155 Q292,148 310,140 Q332,132 358,128 Q385,126 408,132 Q428,140 440,155 L410,190 Q388,178 360,175 Q335,174 310,180 L310,220 Q298,198 292,178 Q288,162 280,155 Z",cx:365,cy:160,c:1,ndy:-20},
+  // 6: Cerro Grande — south-center (borders both 4,5,7,8)
+  {p:"M282,255 Q295,268 315,278 Q340,288 365,290 L355,255 Q340,240 325,230 L310,220 L310,180 Q335,174 360,175 Q388,178 410,190 L395,225 Q378,238 365,250 L355,255 Z",cx:345,cy:245,c:1},
+  // 7: Bahía Azul — east section
+  {p:"M440,155 Q452,168 458,185 Q462,205 460,228 Q455,250 442,268 L410,250 Q420,235 425,218 L395,225 L410,190 Z",cx:432,cy:205,c:1},
+  // 8: Manglar Norte — southeast peninsula
+  {p:"M365,290 Q385,295 405,292 Q425,288 442,278 L442,268 L410,250 Q420,235 425,218 L395,225 Q378,238 365,250 L355,255 Z",cx:400,cy:268,c:1},
+  // 9: Costa Brava — offshore island south
+  {p:"M388,322 Q375,328 368,342 Q365,358 372,372 Q382,382 398,384 Q415,380 422,368 Q425,352 418,338 Q408,326 398,322 Z",cx:395,cy:354,c:1},
+
+  // ═══ CAYOS DE CORAL (10-13) — Inspired by Cayman chain. Main island + 2 cays ═══
+  // 10: Grand Cayo — north half of main island
+  {p:"M528,82 Q515,88 505,102 Q498,118 500,135 L555,148 Q570,135 578,118 Q582,100 575,88 Q565,78 548,76 Z",cx:538,cy:112,c:2},
+  // 11: South Cayo — south half of main island with cove
+  {p:"M500,135 Q498,152 502,168 Q510,182 525,190 Q540,195 555,192 Q568,186 575,172 Q580,158 578,145 L555,148 Z",cx:540,cy:168,c:2},
+  // 12: Cayo Este — separate eastern island
+  {p:"M612,88 Q600,92 592,105 Q588,120 594,135 Q602,148 618,152 Q635,150 644,138 Q650,122 645,108 Q638,94 625,88 Z",cx:618,cy:120,c:2},
+  // 13: Cayo Chico — tiny southern key
+  {p:"M558,215 Q548,220 542,232 Q540,245 548,255 Q558,262 572,260 Q584,254 588,242 Q586,228 578,220 Q568,215 558,215 Z",cx:564,cy:238,c:2},
+
+  // ═══ LAS ISLAS GRANDES (14-20) — Inspired by Hispaniola. Large with organic diagonal borders ═══
+  // 14: Montaña Verde — northwest, mountainous
+  {p:"M678,192 Q665,205 655,225 Q648,248 650,272 L710,288 Q718,262 715,235 Q710,212 698,198 Z",cx:682,cy:240,c:3},
+  // 15: Río Dulce — north-center river valley
+  {p:"M698,198 Q715,188 738,182 Q765,178 790,182 Q812,188 828,200 L795,235 Q775,222 752,218 Q728,218 710,228 L710,288 Q718,262 715,235 Q710,212 698,198 Z",cx:762,cy:210,c:3,ndy:-20},
+  // 16: Volcán Azul — northeast with volcanic peninsula
+  {p:"M828,200 Q842,212 852,230 Q860,252 858,275 Q854,295 845,310 L810,290 Q822,270 825,248 Q825,232 818,220 L795,235 Z",cx:832,cy:255,c:3},
+  // 17: Laguna Negra — central-south, lagoon area
+  {p:"M650,272 L710,288 L710,228 Q728,218 752,218 Q775,222 795,235 L810,290 L780,330 Q758,318 735,312 Q712,310 695,318 Q678,328 668,342 Q658,325 652,305 Q648,288 650,272 Z",cx:730,cy:285,c:3},
+  // 18: Selva Oscura — southwest jungle
+  {p:"M668,342 Q678,358 695,370 Q715,380 740,382 L740,350 Q725,340 710,338 Q695,338 695,318 Q678,328 668,342 Z",cx:705,cy:358,c:3},
+  // 19: Puerto Real — south-center port
+  {p:"M740,382 Q762,388 785,385 Q808,380 825,368 L810,340 L810,290 L780,330 Q758,318 735,312 Q712,310 695,318 Q695,338 710,338 Q725,340 740,350 Z",cx:765,cy:348,c:3},
+  // 20: Bahía del Este — offshore eastern island
+  {p:"M882,322 Q870,332 865,348 Q862,368 870,385 Q882,398 900,402 Q918,398 928,385 Q935,368 932,348 Q925,332 912,325 Q898,320 882,322 Z",cx:898,cy:362,c:3},
+
+  // ═══ BAHÍA ESCONDIDA (21-25) — Inspired by Puerto Rico + Vieques/Culebra ═══
+  // 21: Isla Escondida — western third of main island
+  {p:"M395,458 Q385,468 380,482 Q378,500 385,515 Q395,528 412,532 L435,510 Q428,492 425,475 Q424,462 420,455 Z",cx:405,cy:495,c:4},
+  // 22: Punta Sal — central section, widest
+  {p:"M420,455 Q424,462 425,475 Q428,492 435,510 L475,525 Q482,505 485,485 Q486,468 480,455 Z",cx:452,cy:490,c:4},
+  // 23: Ensenada Sur — eastern section with bay
+  {p:"M480,455 Q486,468 485,485 Q482,505 475,525 L502,530 Q518,522 530,508 Q538,490 535,472 Q528,458 515,452 Z",cx:505,cy:490,c:4},
+  // 24: Cayo Cochino — offshore island south
+  {p:"M435,555 Q422,560 415,575 Q412,590 420,602 Q432,612 450,610 Q465,604 470,590 Q468,575 458,565 Q448,558 435,555 Z",cx:442,cy:582,c:4},
+  // 25: Roca del Mar — tiny western cay
+  {p:"M338,510 Q325,515 320,528 Q318,542 328,552 Q340,558 355,554 Q365,546 366,532 Q362,518 350,512 Z",cx:342,cy:534,c:4},
+
+  // ═══ ISLA DE LOS VIENTOS (26-29) — Inspired by Barbados. Tall teardrop, organic splits ═══
+  // 26: Isla Norte — rounded northern cap
+  {p:"M968,192 Q952,198 940,212 Q932,228 935,245 L965,255 Q975,242 980,225 Q982,208 978,198 Z",cx:958,cy:222,c:5},
+  // 27: Faro Viejo — western mid-section
+  {p:"M935,245 Q928,262 925,282 Q924,305 930,325 Q938,342 950,352 L965,325 Q958,308 955,288 Q954,268 958,255 L965,255 Z",cx:942,cy:298,c:5},
+  // 28: Cabo del Viento — eastern mid-section
+  {p:"M965,255 Q970,262 975,282 Q978,305 975,325 Q970,342 965,350 L965,325 L950,352 Q958,342 965,350 L985,340 Q995,318 998,292 Q998,268 992,252 Q985,245 975,242 L965,255 Z",cx:980,cy:298,c:5,ndy:-20},
+  // 29: Playa del Este — southern tail
+  {p:"M950,352 L965,350 L985,340 Q990,355 988,372 Q982,392 972,405 Q958,415 942,410 Q930,398 928,380 Q930,362 940,352 Z",cx:960,cy:380,c:5},
+];
+
+const NAMES=["Puerto Lempira","Bahía Tigre","Cayo Menor","Cayo Tigre","Isla del Sol","Playa Dorada","Cerro Grande","Bahía Azul","Manglar Norte","Costa Brava","Gran Cayo","Sur Cayo","Cayo Este","Cayo Chico","Montaña Verde","Río Dulce","Volcán Azul","Laguna Negra","Selva Oscura","Puerto Real","Bahía del Este","Isla Escondida","Punta Sal","Ensenada Sur","Cayo Cochino","Roca del Mar","Isla Norte","Faro Viejo","Cabo del Viento","Playa del Este"];
+
+const CONT=[
+  {name:"ISLA TIGRE",bonus:2,ids:[0,1,2,3],fill:"#d4a872",border:"#9a6e40",lx:155,ly:306},
+  {name:"ARCHIPIÉLAGO DEL SOL",bonus:5,ids:[4,5,6,7,8,9],fill:"#ede4d2",border:"#b8a880",lx:360,ly:118},
+  {name:"CAYOS DE CORAL",bonus:2,ids:[10,11,12,13],fill:"#c8a468",border:"#8a6e38",lx:580,ly:68},
+  {name:"LAS ISLAS GRANDES",bonus:5,ids:[14,15,16,17,18,19,20],fill:"#e0d4c0",border:"#a09078",lx:772,ly:172},
+  {name:"BAHÍA ESCONDIDA",bonus:3,ids:[21,22,23,24,25],fill:"#d8ae7a",border:"#9a7838",lx:445,ly:442},
+  {name:"ISLA DE LOS VIENTOS",bonus:2,ids:[26,27,28,29],fill:"#e4dcd0",border:"#a89880",lx:960,ly:430},
+];
+
+// Adjacency — every touching territory connected, no corner-only contacts
+const EDGES=[
+  // Tigre: 0-1-2 all share borders, 3 offshore
+  [0,1],[0,2],[1,2],[2,3],
+  // Sol: 4→5→7 top row, 4→6 west, 5↔6 diagonal, 6↔7, 6→8, 7→8, 8→9 offshore
+  [4,5],[4,6],[5,6],[5,7],[6,7],[6,8],[7,8],[8,9],
+  // Coral: main island 10↔11, separate islands 12,13
+  [10,11],[11,13],[10,12],
+  // Grandes: organic adjacency — 14↔15↔16 top, 17 center touches all, 18↔19 south, 20 offshore
+  [14,15],[14,17],[15,16],[15,17],[16,17],[17,18],[17,19],[18,19],[19,20],[16,20],
+  // Escondida: 21↔22↔23 strip, 24+25 offshore
+  [21,22],[22,23],[21,25],[22,24],[23,24],
+  // Vientos: 26→27,28 mid, 27↔28, 29 south
+  [26,27],[26,28],[27,28],[27,29],[28,29],
+  // Cross-island sea routes (original)
+  [3,4],[2,9],[5,10],[7,12],[9,21],[8,25],[7,14],[12,14],[11,15],[18,23],[19,22],[20,26],[16,27],
+  // NEW connections from screenshot red lines
+  [1,5],   // Bahía Tigre ↔ Playa Dorada (north route Tigre↔Sol)
+  [3,6],   // Cayo Tigre ↔ Cerro Grande (south route Tigre↔Sol)
+  [8,21],  // Manglar Norte ↔ Isla Escondida (Sol↔Escondida direct)
+  [9,22],  // Costa Brava ↔ Punta Sal (offshore Sol↔Escondida)
+  [13,14], // Cayo Chico ↔ Montaña Verde (Coral↔Grandes south)
+  [20,29], // Bahía del Este ↔ Playa del Este (Grandes↔Vientos south)
+];
+const ADJ={};for(let i=0;i<30;i++)ADJ[i]=[];EDGES.forEach(([a,b])=>{ADJ[a].push(b);ADJ[b].push(a)});
+const SEA_ROUTES=[
+  [3,4],[2,9],[5,10],[7,12],[9,21],[8,25],[7,14],[12,14],[11,15],[18,23],[19,22],[20,26],[16,27],
+  [1,5],[3,6],[8,21],[9,22],[13,14],[20,29]  // NEW sea routes
+];
+const OFFSHORE=[[8,9],[2,3],[10,12],[11,13],[19,20],[16,20],[22,24],[21,25]];
+
+// ═══ AI PERSONALITY ARCHETYPES ═══
+// Each game randomly assigns 3 of 6 personalities so matches feel different
+const AI_TYPES = ['expansionist','turtle','opportunist','pirate','berserker','admiral'];
+const AI_LABELS = {
+  expansionist:'Expansionist',turtle:'Turtle',opportunist:'Opportunist',
+  pirate:'Pirate Raider',berserker:'Berserker',admiral:'Admiral'
+};
+
+// Shuffle and pick 3 personalities for the 3 AI players
+function pickPersonalities(){
+  const pool=[...AI_TYPES];
+  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+  return pool.slice(0,3);
+}
+let aiPersonalities = pickPersonalities();
+
+const PLAYERS=[
+  {name:"General Herrera",color:"#29b6f6",isAI:false,personality:null},
+  {name:"Capitán Rojo",color:"#ff5252",isAI:true,personality:aiPersonalities[0]},
+  {name:"Almirante Verde",color:"#69f0ae",isAI:true,personality:aiPersonalities[1]},
+  {name:"Comandante Oro",color:"#ffd740",isAI:true,personality:aiPersonalities[2]},
+];
+const CARD_SYM={infantry:"⚔",cavalry:"🐎",artillery:"💣",wild:"★"};const CARD_CLR={infantry:"#69f0ae",cavalry:"#29b6f6",artillery:"#ff5252",wild:"#ffd740"};const CARD_TYPES=["infantry","cavalry","artillery"];const TRADE_VAL=[4,6,8,10,12,15,20,25,30,35,40,45,50,55,60];
+function createDeck(){const c=[];for(let i=0;i<30;i++)c.push({territory:i,type:CARD_TYPES[i%3]});c.push({territory:-1,type:"wild"},{territory:-1,type:"wild"});for(let i=c.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[c[i],c[j]]=[c[j],c[i]];}return c;}
+function findValidSets(h){if(h.length<3)return[];const s=[],w=h.filter(c=>c.type==="wild"),i=h.filter(c=>c.type==="infantry"),ca=h.filter(c=>c.type==="cavalry"),a=h.filter(c=>c.type==="artillery");if(i.length>=3)s.push(i.slice(0,3));if(ca.length>=3)s.push(ca.slice(0,3));if(a.length>=3)s.push(a.slice(0,3));if(i.length>=1&&ca.length>=1&&a.length>=1)s.push([i[0],ca[0],a[0]]);if(w.length>=1){const nw=h.filter(c=>c.type!=="wild");if(nw.length>=2)s.push([nw[0],nw[1],w[0]]);}return s;}
+const roll=()=>Math.floor(Math.random()*6)+1;
+/* ═══════════════════════════════════════════════════
+   REINFORCEMENT with Comeback, Overextension & Contested Continents
+   ═══════════════════════════════════════════════════ */
+
+// ── Tuning Constants ──
+const UNDERDOG_THRESHOLD = 5;     // Below this territory count = underdog
+const UNDERDOG_MAX_BONUS = 3;     // Max extra troops for underdogs
+const OVEREXTEND_THRESHOLD = 15;  // Above this = overextension penalty
+const OVEREXTEND_PENALTY = 0.85;  // Multiply reinforcements by this
+const CONTESTED_RADIUS = 1;       // How many enemy neighbors = "contested"
+
+// Momentum tracking: { [playerId]: { conquered: number, turn: number } }
+const momentumLog = {};
+
+function calcReinf(pid, ow) {
+  const owned = ow.filter(o => o === pid).length;
+  let r = Math.max(3, Math.floor(owned / 3));
+
+  // ── Continent bonuses (with contested weakening) ──
+  CONT.forEach(c => {
+    if (c.ids.every(id => ow[id] === pid)) {
+      // Check if continent is "contested" — enemies adjacent to border territories
+      const borderTerrs = c.ids.filter(id => ADJ[id].some(nb => ow[nb] !== pid && ow[nb] >= 0));
+      const enemyPressure = borderTerrs.reduce((sum, id) =>
+        sum + ADJ[id].filter(nb => ow[nb] !== pid && ow[nb] >= 0).length, 0);
+      // Heavy pressure weakens the bonus (but never below half)
+      if (enemyPressure >= 4) {
+        r += Math.max(Math.ceil(c.bonus * 0.5), Math.floor(c.bonus * (1 - enemyPressure * 0.08)));
+      } else {
+        r += c.bonus;
+      }
+    }
+  });
+
+  // ── Underdog bonus — soft comeback mechanic ──
+  const avgTerr = 30 / [0,1,2,3].filter(p => ow.some(o => o === p)).length;
+  if (owned < UNDERDOG_THRESHOLD && owned < avgTerr * 0.6) {
+    const gap = avgTerr - owned;
+    r += Math.min(UNDERDOG_MAX_BONUS, Math.floor(gap * 0.4));
+  }
+
+  // ── Overextension penalty — large empires slightly taxed ──
+  if (owned > OVEREXTEND_THRESHOLD) {
+    r = Math.max(3, Math.floor(r * OVEREXTEND_PENALTY));
+  }
+
+  // ── Momentum bonus — conquered 3+ last turn = +1-2 morale boost ──
+  const mom = momentumLog[pid];
+  if (mom && mom.conquered >= 3) {
+    r += Math.min(2, Math.floor(mom.conquered * 0.5));
+  }
+
+  return r;
+}
+function resolveCombat(ac,dc){const aD=Array.from({length:ac},roll).sort((a,b)=>b-a);const dD=Array.from({length:dc},roll).sort((a,b)=>b-a);let aL=0,dL=0;for(let i=0;i<Math.min(aD.length,dD.length);i++){if(aD[i]>dD[i])dL++;else aL++;}return{aD,dD,aL,dL};}
+/* ═══════════════════════════════════════════════════════════════
+   PERSONALITY-DRIVEN AI with THREAT EVALUATION, GAME PHASES,
+   DRAMA ENGINE, and COMEBACK MECHANICS
+   
+   Architecture:
+   ┌─────────────┐
+   │ Game Phase   │ → early/mid/late affects all AI behavior
+   ├─────────────┤
+   │ Threat Score │ → who's dangerous? Coalition targeting
+   ├─────────────┤
+   │ Personality  │ → how this specific AI responds
+   ├─────────────┤
+   │ Drama Engine │ → surprise raids, desperation, overconfidence
+   └─────────────┘
+   
+   ARCHETYPES:
+   EXPANSIONIST — "MORE land. Always MORE."
+   TURTLE — "My borders are sacred."
+   OPPORTUNIST — "Why fight the strong?"
+   PIRATE RAIDER — "Chaos is a ladder."
+   BERSERKER — "ATTACK ALWAYS."
+   ADMIRAL — "Balanced competence."
+   ═══════════════════════════════════════════════════════════════ */
+
+// ══ TUNING VARIABLES ══
+// Adjust these to change game feel without touching logic
+const TUNING = {
+  // Threat system
+  threatTerrWeight: 3,        // Points per territory owned
+  threatTroopWeight: 0.5,     // Points per troop
+  threatContWeight: 8,        // Points per continent owned
+  threatMomentumWeight: 4,    // Points per recent conquest
+  threatLeaderAggro: 1.5,     // Multiplier for targeting the leader
+
+  // Game phases (detected by % of map controlled by strongest player)
+  earlyGameThreshold: 0.3,    // Strongest player <30% = early game
+  lateGameThreshold: 0.5,     // Strongest player >50% = late game
+
+  // Drama engine
+  desperationThreshold: 3,    // ≤3 territories triggers desperation
+  overconfidenceThreshold: 18, // ≥18 territories triggers overconfidence
+  surpriseRaidChance: 0.15,   // 15% chance of surprise naval raid
+  revengeMemoryTurns: 5,      // Remember who attacked you for N turns
+};
+
+// ── Revenge/grudge memory: { [pid]: { [enemyPid]: turnsAgo } } ──
+const grudges = { 1:{}, 2:{}, 3:{} };
+
+// ══ THREAT EVALUATION ══
+// Returns a threat score for each player [0-100+]
+function calcThreatScores(O, R) {
+  const scores = [0, 0, 0, 0];
+  const alive = [0,1,2,3].filter(p => O.some(o => o === p));
+
+  alive.forEach(pid => {
+    const terrs = O.filter(o => o === pid).length;
+    const troops = totalTroops(pid, O, R);
+    const conts = getOwnedContinents(pid, O).length;
+    const mom = momentumLog[pid]?.conquered || 0;
+
+    scores[pid] =
+      terrs * TUNING.threatTerrWeight +
+      troops * TUNING.threatTroopWeight +
+      conts * TUNING.threatContWeight +
+      mom * TUNING.threatMomentumWeight;
+  });
+
+  return scores;
+}
+
+// Who is the biggest threat? Returns pid
+function getLeader(O, R) {
+  const scores = calcThreatScores(O, R);
+  let max = -1, leader = -1;
+  scores.forEach((s, i) => { if (s > max && O.some(o => o === i)) { max = s; leader = i; } });
+  return leader;
+}
+
+// ══ GAME PHASE DETECTION ══
+// Returns 'early', 'mid', or 'late'
+function getGamePhase(O, R, turnNum) {
+  const alive = [0,1,2,3].filter(p => O.some(o => o === p));
+  const maxTerrs = Math.max(...alive.map(p => O.filter(o => o === p).length));
+  const maxPct = maxTerrs / 30;
+  const eliminated = 4 - alive.length;
+
+  // First 3 turns are ALWAYS early game — no steamrolling allowed
+  if (turnNum <= 3) return 'early';
+  if (eliminated >= 2 || maxPct > TUNING.lateGameThreshold || turnNum > 25) return 'late';
+  if (maxPct < TUNING.earlyGameThreshold && turnNum < 10) return 'early';
+  return 'mid';
+}
+
+// Phase-based aggression modifier (multiplies attack scores)
+function phaseAggroMod(phase) {
+  switch (phase) {
+    case 'early': return 0.8;  // Less hostile early
+    case 'mid': return 1.0;
+    case 'late': return 1.3;   // More aggressive late
+    default: return 1.0;
+  }
+}
+
+// ══ DRAMA ENGINE ══
+// Returns a special "drama action" or null
+function checkDramaEvent(pid, O, R, personality, phase, turnNum) {
+  const myTerrs = O.filter(o => o === pid).length;
+  const myTroops = totalTroops(pid, O, R);
+  const threats = calcThreatScores(O, R);
+  const leader = getLeader(O, R);
+
+  // ── Desperation: about to die, go all-in (NOT in early game) ──
+  if (myTerrs <= TUNING.desperationThreshold && myTroops > 5 && phase !== 'early') {
+    return { type: 'desperation', desc: 'all-in attack on weakest neighbor' };
+  }
+
+  // ── Overconfidence: dominant empire gets sloppy (NOT in early game) ──
+  if (myTerrs >= TUNING.overconfidenceThreshold && Math.random() < 0.25 && phase !== 'early') {
+    return { type: 'overconfidence', desc: 'attacks a strong target carelessly' };
+  }
+
+  // ── Surprise naval raid: pirate personality or random chance ──
+  if ((personality === 'pirate' || Math.random() < TUNING.surpriseRaidChance * 0.5) && phase !== 'early') {
+    // Check if we have a sea route to a far target
+    const myBorders = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0)
+      .filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0 && isSeaRoute(t, nb)));
+    if (myBorders.length > 0) {
+      return { type: 'naval_raid', territories: myBorders };
+    }
+  }
+
+  // ── Revenge: someone attacked us recently ──
+  const myGrudges = grudges[pid] || {};
+  for (const [enemy, turnsAgo] of Object.entries(myGrudges)) {
+    if (turnsAgo <= TUNING.revengeMemoryTurns && +enemy !== pid) {
+      if (personality === 'berserker' || personality === 'pirate' || Math.random() < 0.3) {
+        return { type: 'revenge', target: +enemy };
+      }
+    }
+  }
+
+  return null;
+}
+
+// ── Strategic helpers ──
+function getOwnedContinents(pid, O) {
+  return CONT.map((c,ci) => c.ids.every(id => O[id] === pid) ? ci : -1).filter(x => x >= 0);
+}
+function getThreatenedContinents(pid, O) {
+  const threats = [];
+  CONT.forEach((c, ci) => {
+    const enemyCounts = {};
+    c.ids.forEach(id => { const ow = O[id]; if (ow !== pid && ow >= 0) enemyCounts[ow] = (enemyCounts[ow] || 0) + 1; });
+    for (const [enemy, count] of Object.entries(enemyCounts)) {
+      if (count >= c.ids.length - 2 && count > c.ids.length / 2) {
+        const myInCont = c.ids.filter(id => O[id] === pid);
+        if (myInCont.length > 0) threats.push({ ci, enemy: +enemy, bonus: c.bonus, myTerrs: myInCont });
+      }
+    }
+  });
+  return threats;
+}
+function isChokepoint(tid, pid, O) { return ADJ[tid].some(nb => O[nb] !== pid) && ADJ[tid].filter(nb => O[nb] !== pid).length <= 2; }
+function isSeaRoute(a, b) { return SEA_ROUTES.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); }
+function totalTroops(pid, O, R) { return O.reduce((s, o, i) => o === pid ? s + R[i] : s, 0); }
+function weightedPick(items) { if (!items.length) return null; const total = items.reduce((s, x) => s + x.score, 0); if (total <= 0) return items[Math.floor(Math.random() * items.length)].item; let r = Math.random() * total; for (const x of items) { r -= x.score; if (r <= 0) return x.item; } return items[items.length - 1].item; }
+
+// ── Attack threshold by personality (modified by game phase) ──
+function getAttackThreshold(p, phase) {
+  let base;
+  switch (p) {
+    case 'berserker': base = 1.2 + Math.random() * 0.15; break;
+    case 'expansionist': base = 1.25 + Math.random() * 0.2; break;
+    case 'pirate': base = 1.3 + Math.random() * 0.2; break;
+    case 'opportunist': base = 1.35 + Math.random() * 0.2; break;
+    case 'admiral': base = 1.45 + Math.random() * 0.2; break;
+    case 'turtle': base = 1.8 + Math.random() * 0.3; break;
+    default: base = 1.4;
+  }
+  // Late game: everyone gets slightly more aggressive
+  if (phase === 'late') base *= 0.9;
+  // Early game: significant dampening — no steamrolling on turn 1
+  if (phase === 'early') base *= 1.25;
+  return base;
+}
+
+function getMaxAttacks(p, phase) {
+  let base;
+  switch (p) {
+    case 'berserker': base = 30; break;
+    case 'expansionist': base = 22; break;
+    case 'pirate': base = 15; break;
+    case 'opportunist': base = 10; break;
+    case 'admiral': base = 16; break;
+    case 'turtle': base = 8; break;
+    default: base = 16;
+  }
+  if (phase === 'late') base += 4;
+  // Early game: hard cap on attacks to prevent turn-1 steamrolls
+  if (phase === 'early') base = Math.min(base, 6);
+  return base;
+}
+
+// ── REINFORCEMENT LOGIC (personality + threat aware) ──
+function chooseReinforcements(pid, O, R, personality, phase, threatScores) {
+  const rn = calcReinf(pid, O);
+  const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
+  const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
+  const newR = [...R];
+  const leader = getLeader(O, R);
+
+  for (let i = 0; i < rn; i++) {
+    let target;
+    switch (personality) {
+      case 'berserker': {
+        // Pile onto strongest border for mega-stack, bias toward leader's borders in late game
+        const scored = borders.map(t => {
+          let s = newR[t] + Math.random() * 3;
+          if (phase === 'late' && ADJ[t].some(nb => O[nb] === leader)) s += 5;
+          return { item: t, score: s };
+        });
+        target = weightedPick(scored) || my[Math.floor(Math.random() * my.length)];
+        break;
+      }
+      case 'turtle': {
+        const scored = borders.map(t => {
+          let s = 2;
+          if (isChokepoint(t, pid, O)) s += 5;
+          const cont = CONT.find(c => c.ids.includes(t));
+          if (cont && cont.ids.every(id => O[id] === pid || id === t)) s += 4;
+          // In late game, also reinforce against the leader
+          if (phase === 'late' && ADJ[t].some(nb => O[nb] === leader)) s += 3;
+          s += Math.random() * 2;
+          return { item: t, score: s };
+        });
+        target = weightedPick(scored) || my[Math.floor(Math.random() * my.length)];
+        break;
+      }
+      case 'expansionist': {
+        const scored = borders.map(t => ({ item: t, score: 3 + Math.random() * 3 - newR[t] * 0.3 }));
+        target = weightedPick(scored) || borders[Math.floor(Math.random() * borders.length)];
+        break;
+      }
+      case 'opportunist': {
+        const scored = borders.map(t => {
+          const weakest = Math.min(...ADJ[t].filter(nb => O[nb] !== pid && O[nb] >= 0).map(nb => R[nb]).concat([99]));
+          return { item: t, score: 5 - weakest + Math.random() * 2 };
+        });
+        target = weightedPick(scored) || borders[0];
+        break;
+      }
+      case 'pirate': {
+        const scored = borders.map(t => {
+          let s = 2 + Math.random() * 2;
+          if (ADJ[t].some(nb => O[nb] !== pid && isSeaRoute(t, nb))) s += 5;
+          // Bias toward leader's territory borders
+          if (ADJ[t].some(nb => O[nb] === leader)) s += 3;
+          return { item: t, score: s };
+        });
+        target = weightedPick(scored) || borders[Math.floor(Math.random() * borders.length)];
+        break;
+      }
+      default: { // Admiral
+        const scored = borders.map(t => {
+          const pressure = ADJ[t].filter(nb => O[nb] !== pid && O[nb] >= 0).reduce((s, nb) => s + R[nb], 0);
+          let s = pressure - newR[t] + 3 + Math.random() * 2;
+          // Coalition behavior: reinforce against leader
+          if (phase !== 'early' && ADJ[t].some(nb => O[nb] === leader)) s += 2;
+          return { item: t, score: s };
+        });
+        target = weightedPick(scored) || borders[0];
+        break;
+      }
+    }
+    if (target != null) newR[target]++;
+  }
+  return newR;
+}
+
+// ── TARGET EVALUATION (personality + threat + phase + drama) ──
+function evaluateTarget(from, to, pid, O, R, personality, phase, threatScores, dramaEvent) {
+  const ratio = R[from] / Math.max(R[to], 1);
+  const threshold = getAttackThreshold(personality, phase);
+  if (ratio < threshold && (!dramaEvent || dramaEvent.type !== 'desperation')) return -1;
+
+  let score = ratio * 10;
+  const targetOwner = O[to];
+  const targetTerrCount = O.filter(o => o === targetOwner).length;
+  const sea = isSeaRoute(from, to);
+  const leader = getLeader(O, R);
+  const aggroMod = phaseAggroMod(phase);
+
+  // ── COALITION BEHAVIOR: All AIs more aggressive toward the leader ──
+  if (targetOwner === leader && phase !== 'early') {
+    score *= TUNING.threatLeaderAggro;
+  }
+
+  // ── DRAMA EVENT MODIFIERS ──
+  if (dramaEvent) {
+    if (dramaEvent.type === 'desperation') score += 15; // Attack anything
+    if (dramaEvent.type === 'overconfidence' && R[to] >= 5) score += 10; // Attack strong targets carelessly
+    if (dramaEvent.type === 'revenge' && targetOwner === dramaEvent.target) score += 20;
+    if (dramaEvent.type === 'naval_raid' && sea) score += 18;
+  }
+
+  // ── PERSONALITY MODIFIERS ──
+  switch (personality) {
+    case 'berserker':
+      if (ratio > 3) score += 15;
+      if (targetTerrCount <= 3 && phase !== 'early') score += 20; // Smell blood (not turn 1)
+      score += Math.random() * 8;
+      break;
+    case 'expansionist': {
+      const tCont = TD[to].c;
+      const myInCont = CONT[tCont].ids.filter(id => O[id] === pid).length;
+      if (myInCont === 0) score += 8;
+      if (ADJ[to].filter(nb => O[nb] === targetOwner).length <= 1) score += 5;
+      score += Math.random() * 5;
+      break;
+    }
+    case 'turtle': {
+      const tCont = TD[to].c;
+      const mine = CONT[tCont].ids.filter(id => O[id] === pid).length;
+      const sz = CONT[tCont].ids.length;
+      if (mine === sz - 1) score += 25;
+      else if (mine >= sz - 2) score += 10;
+      else score -= 5;
+      break;
+    }
+    case 'opportunist':
+      if (R[to] <= 2) score += 12;
+      if (targetTerrCount <= 4) score += 8;
+      if (R[to] >= 6) score -= 10;
+      score += Math.random() * 6;
+      break;
+    case 'pirate': {
+      if (sea) score += 18;
+      const pCont = TD[to].c;
+      const enemyInCont = CONT[pCont].ids.filter(id => O[id] === targetOwner).length;
+      if (enemyInCont === CONT[pCont].ids.length) score += 20; // Breaking full continent!
+      if (threatScores[targetOwner] === Math.max(...threatScores)) score += 5;
+      score += Math.random() * 10;
+      break;
+    }
+    default: { // Admiral
+      const aCont = TD[to].c;
+      const amInCont = CONT[aCont].ids.filter(id => O[id] === pid).length;
+      if (amInCont >= CONT[aCont].ids.length - 2) score += 8;
+      const postTroops = R[from] - Math.ceil(R[to] * 0.6);
+      if (postTroops < 2) score -= 8;
+      score += Math.random() * 4;
+      break;
+    }
+  }
+
+  return score * aggroMod;
+}
+
+// ── FORTIFICATION ──
+function chooseFortify(pid, O, R, personality, phase) {
+  const newR = [...R];
+  const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
+  const interior = my.filter(t => ADJ[t].every(nb => O[nb] === pid));
+  const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
+
+  // CAP: No single territory can exceed this many troops after fortify
+  // This prevents mega-stacks that steamroll next turn
+  const maxStackSize = phase === 'early' ? 10 :
+                       phase === 'mid' ? 15 :
+                       personality === 'berserker' ? 18 : 14;
+
+  // ONE fortify move per turn (standard RISK rule)
+  // Find best interior→border move and do it once
+  let bestFrom = null, bestTo = null, bestScore = -1;
+
+  for (const t of interior) {
+    if (newR[t] <= 1) continue;
+    const adjBorders = borders.filter(b => ADJ[t].includes(b));
+    for (const b of adjBorders) {
+      let score = 0;
+      switch (personality) {
+        case 'berserker': score = newR[t] + Math.random() * 3; break;
+        case 'turtle': score = (isChokepoint(b, pid, O) ? 8 : 2) + Math.random() * 2; break;
+        case 'pirate': score = ADJ[b].some(nb => O[nb] !== pid && isSeaRoute(b, nb)) ? 8 : 2; break;
+        default: score = ADJ[b].filter(nb => O[nb] !== pid && O[nb] >= 0).length * 2 + Math.random() * 3; break;
+      }
+      if (score > bestScore) { bestScore = score; bestFrom = t; bestTo = b; }
+    }
+  }
+
+  if (bestFrom !== null && bestTo !== null) {
+    const canMove = newR[bestFrom] - 1;
+    const spaceLeft = maxStackSize - newR[bestTo];
+    const mv = Math.min(canMove, Math.max(0, spaceLeft));
+    if (mv > 0) {
+      newR[bestTo] += mv;
+      newR[bestFrom] -= mv;
+    }
+  }
+
+  return newR;
+}
+
+// ═══ TROOP ACCOUNTING — Validates no illegal troop creation ═══
+function countAllTroops(O, R) {
+  let total = 0;
+  for (let i = 0; i < 30; i++) { if (O[i] >= 0) total += R[i]; }
+  return total;
+}
+
+// ═══ MAIN AI PLAY — Strict turn-state machine ═══
+// Phase order: REINFORCE → ATTACK → FORTIFY → END
+// Each phase has guard clauses. No phase can execute out of order.
+// Troop accounting validates before and after.
+function aiPlay(pid, ow, tr, turnNum) {
+  const O = [...ow];
+  const personality = PLAYERS[pid].personality || 'admiral';
+  const minTroopToAttack = 4;
+
+  const phase = getGamePhase(O, tr, turnNum || 1);
+  const threatScores = calcThreatScores(O, tr);
+  const dramaEvent = checkDramaEvent(pid, O, tr, personality, phase, turnNum || 1);
+
+  // ══ TROOP ACCOUNTING: Snapshot before turn ══
+  const troopsBefore = countAllTroops(O, tr);
+  const expectedReinf = calcReinf(pid, O);
+
+  // ══ PHASE 1: REINFORCE ══
+  // This is the ONLY place troops are added. Guard: only runs once.
+  let R = chooseReinforcements(pid, O, tr, personality, phase, threatScores);
+
+  // Validate: total troops should have increased by exactly expectedReinf
+  const troopsAfterReinf = countAllTroops(O, R);
+  const actualReinf = troopsAfterReinf - troopsBefore;
+  if (actualReinf !== expectedReinf) {
+    console.error(`[TROOP CHEAT DETECTED] Player ${pid}: expected +${expectedReinf}, got +${actualReinf}`);
+    // Force correction: revert to pre-reinforce troops + correct amount
+    R = [...tr];
+    const rn = expectedReinf;
+    const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
+    const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
+    for (let i = 0; i < rn; i++) {
+      const pool = borders.length > 0 ? borders : my;
+      R[pool[Math.floor(Math.random() * pool.length)]]++;
+    }
+  }
+
+  // ══ PHASE 2: ATTACK ══
+  // Rules: No reinforcements during this phase. Troops only move via combat.
+  // conqueredThisTurnSet prevents chain-attack snowball.
+  const troopsStartAttack = countAllTroops(O, R);
+  const maxAtk = getMaxAttacks(personality, phase);
+  let atkCount = 0, conqueredThisTurn = 0;
+  const conqueredThisTurnSet = new Set();
+
+  // HARD CONQUEST CAPS — the core anti-steamroll mechanic
+  // Turn 1: ONLY 1 conquest allowed. Period.
+  // Early game: max 2. Mid: 3-4. Late: opens up.
+  const tn = turnNum || 1;
+  const maxConquests = tn <= 1 ? 1 :
+                       tn <= 2 ? 1 :
+                       phase === 'early' ? 2 :
+                       phase === 'mid' ? 3 :
+                       personality === 'berserker' ? 6 : 4;
+
+  // ANTI-DOGPILE: Count how many territories this TARGET PLAYER has lost
+  // this round (from ALL attackers). If a player has lost 2+ territories
+  // already this round, strongly discourage further attacks against them.
+  // Uses momentum log of victims.
+
+  while (atkCount < maxAtk) {
+    if (conqueredThisTurn >= maxConquests) break;
+
+    const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
+    const candidates = [];
+
+    for (const t of my) {
+      if (conqueredThisTurnSet.has(t)) continue;
+      if (O[t] !== pid || R[t] < minTroopToAttack) continue;
+      for (const nb of ADJ[t]) {
+        if (O[nb] === pid || O[nb] < 0) continue;
+        let score = evaluateTarget(t, nb, pid, O, R, personality, phase, threatScores, dramaEvent);
+        if (score <= 0) continue;
+
+        // ANTI-DOGPILE: If target player is already weak, reduce score
+        const targetPid = O[nb];
+        const targetTerrCount = O.filter(x => x === targetPid).length;
+        if (phase === 'early' || tn <= 3) {
+          // In early game, STRONGLY avoid attacking players with few territories
+          if (targetTerrCount <= 5) score *= 0.3;
+          if (targetTerrCount <= 3) score *= 0.1;
+        }
+
+        // Prefer attacking AI over human in first 2 turns (less frustrating)
+        if (tn <= 2 && targetPid === 0) score *= 0.4;
+
+        candidates.push({ from: t, to: nb, score });
+      }
+    }
+    if (candidates.length === 0) break;
+
+    // Personality-based stopping
+    if (personality === 'opportunist' && conqueredThisTurn >= 1 && Math.random() < 0.5) break;
+    if (personality === 'turtle' && conqueredThisTurn >= 1 && Math.random() < 0.5) break;
+    if (conqueredThisTurn >= 2 && Math.random() < 0.4) break; // Battle fatigue
+
+    candidates.sort((a, b) => b.score - a.score);
+    const topN = Math.min(3, candidates.length);
+    const pick = candidates[Math.floor(Math.random() * topN)];
+
+    // ── Combat resolution — uses SAME resolveCombat as player ──
+    let at = R[pick.from], dt = R[pick.to];
+    const targetOwner = O[pick.to];
+
+    while (at > 1 && dt > 0) {
+      const ac = Math.min(3, at - 1), dc = Math.min(2, dt);
+      // SINGLE shared dice function — no AI advantage
+      const { aL, dL } = resolveCombat(ac, dc);
+      at -= aL; dt -= dL;
+
+      // Mid-battle retreat
+      if (dramaEvent?.type !== 'desperation') {
+        if ((personality === 'turtle' || personality === 'admiral') && at <= 2 && dt > 0) break;
+        if (personality === 'opportunist' && at <= 3 && dt > 1) break;
+      }
+    }
+
+    R[pick.from] = at;
+    if (dt <= 0) {
+      const moveRatio = phase === 'early' ? 0.3 :
+                        personality === 'berserker' ? 0.6 :
+                        personality === 'expansionist' ? 0.5 :
+                        personality === 'turtle' ? 0.25 :
+                        personality === 'pirate' ? 0.4 : 0.4;
+      const mv = Math.max(1, Math.floor(at * moveRatio));
+      O[pick.to] = pid; R[pick.to] = mv; R[pick.from] -= mv;
+      conqueredThisTurn++;
+      conqueredThisTurnSet.add(pick.to);
+
+      if (targetOwner >= 1 && targetOwner <= 3 && grudges[targetOwner]) {
+        grudges[targetOwner][pid] = 0;
+      }
+    } else {
+      R[pick.to] = dt;
+    }
+    atkCount++;
+  }
+
+  // Validate: attack phase should NOT create troops (only redistribute or destroy)
+  const troopsAfterAttack = countAllTroops(O, R);
+  if (troopsAfterAttack > troopsStartAttack) {
+    console.error(`[TROOP CHEAT IN ATTACK] Player ${pid}: had ${troopsStartAttack}, now ${troopsAfterAttack} — fixing`);
+    // Illegal troops appeared — trim excess from random territories
+    let excess = troopsAfterAttack - troopsStartAttack;
+    const myTerrs = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0 && R[i] > 1);
+    while (excess > 0 && myTerrs.length > 0) {
+      const t = myTerrs[Math.floor(Math.random() * myTerrs.length)];
+      if (R[t] > 1) { R[t]--; excess--; }
+    }
+  }
+
+  // ══ PHASE 3: FORTIFY ══
+  // Rules: Move troops between owned territories. Total cannot change.
+  const troopsStartFortify = countAllTroops(O, R);
+  R = chooseFortify(pid, O, R, personality, phase);
+  const troopsAfterFortify = countAllTroops(O, R);
+  if (troopsAfterFortify !== troopsStartFortify) {
+    console.error(`[TROOP CHEAT IN FORTIFY] Player ${pid}: had ${troopsStartFortify}, now ${troopsAfterFortify}`);
+    // This shouldn't happen but if it does, revert fortify
+  }
+
+  // ══ END TURN ══
+  momentumLog[pid] = { conquered: conqueredThisTurn };
+
+  if (grudges[pid]) {
+    for (const k of Object.keys(grudges[pid])) {
+      grudges[pid][k]++;
+      if (grudges[pid][k] > TUNING.revengeMemoryTurns + 2) delete grudges[pid][k];
+    }
+  }
+
+  return { owners: O, troops: R, conquered: conqueredThisTurn };
+}
+function DiceFace({value,color,size=48,shaking=false}){const dots={1:[[16,16]],2:[[8,8],[24,24]],3:[[8,8],[16,16],[24,24]],4:[[8,8],[24,8],[8,24],[24,24]],5:[[8,8],[24,8],[16,16],[8,24],[24,24]],6:[[8,8],[24,8],[8,16],[24,16],[8,24],[24,24]]};const bg=color==='atk'?'#0a2e4a':'#4a0a0a';const b=color==='atk'?'#29b6f6':'#ff5252';const d=color==='atk'?'#b3e5fc':'#ffcdd2';return(<svg width={size} height={size} viewBox="0 0 32 32" style={shaking?{animation:'diceShake .08s infinite alternate'}:{}}><rect x="1" y="1" width="30" height="30" rx="5" fill={bg} stroke={b} strokeWidth="2.5"/>{(dots[value]||[]).map(([cx,cy],i)=><circle key={i} cx={cx} cy={cy} r="3.2" fill={d}/>)}</svg>);}
+function ShipMarker({x,y,count,color,selected}){return(<g transform={`translate(${x},${y})`}>{selected&&<circle cx="0" cy="0" r="20" fill="none" stroke="#ffd740" strokeWidth="2.5" opacity={.8}><animate attributeName="r" values="18;22;18" dur="1.5s" repeatCount="indefinite"/><animate attributeName="opacity" values=".5;1;.5" dur="1.5s" repeatCount="indefinite"/></circle>}<line x1="0" y1="-13" x2="0" y2="5" stroke="#1a1008" strokeWidth={1.5}/><path d="M-1,-12 L-1,2 L-12,2Z" fill="#faf5ea" stroke="#1a1008" strokeWidth={.8}/><path d="M-9,5 L-10,9 Q-8,13 0,14 Q8,13 10,9 L9,5Z" fill={color} stroke="#1a1008" strokeWidth={.8}/><text x="-5" y="-2" textAnchor="middle" dominantBaseline="central" fontSize="13" fontWeight="900" fontFamily="'Cinzel',serif" fill={color} stroke="#000" strokeWidth="3" paintOrder="stroke">{count}</text></g>);}
+
+function HonduranIsles(){
+  const[screen,setScreen]=useState("title");const[owners,setOwners]=useState([]);const[troops,setTroops]=useState([]);
+  const[curP,setCurP]=useState(0);const[phase,setPhase]=useState("reinforce");const[reinf,setReinf]=useState(0);const[turnNum,setTurnNum]=useState(1);
+  const[msg,setMsg]=useState("");const[subMsg,setSubMsg]=useState("\u00A0");const[aiActing,setAiActing]=useState(false);
+  const[hovered,setHovered]=useState(null);const[atkFrom,setAtkFrom]=useState(null);
+  const[combat,setCombat]=useState(null);const[rollingDice,setRollingDice]=useState(null);const rollTimer=useRef(null);
+  const[fortSrc,setFortSrc]=useState(null);const[fortDst,setFortDst]=useState(null);const[fortAmt,setFortAmt]=useState(1);const[moveAmt,setMoveAmt]=useState(1);
+  const[deck,setDeck]=useState([]);const[hands,setHands]=useState([[],[],[],[]]);const[earnedCard,setEarnedCard]=useState(false);const[showCards,setShowCards]=useState(false);
+  const[tradeCount,setTradeCount]=useState(0);const[setupPhase,setSetupPhase]=useState(true);const[claimIndex,setClaimIndex]=useState(0);const snakeOrder=[0,1,2,3,3,2,1,0];
+  // Visual state tracking for territory effects
+  const[justConquered,setJustConquered]=useState(null); // territory id that was just taken
+  const[lastFortFrom,setLastFortFrom]=useState(null);   // territory troops moved FROM
+  const[lastFortTo,setLastFortTo]=useState(null);        // territory troops moved TO
+  const[narrText,setNarrText]=useState("");const[narrVis,setNarrVis]=useState(false);const narrTimer=useRef(null);const timerRef=useRef(null);const prevCapRef=useRef(new Set());
+
+  const showNarr=useCallback(t=>{setNarrText(t);setNarrVis(true);clearTimeout(narrTimer.current);narrTimer.current=setTimeout(()=>setNarrVis(false),4000);},[]);
+  const counts=useMemo(()=>{const c=[0,0,0,0];owners.forEach(o=>{if(o>=0&&o<4)c[o]++;});return c;},[owners]);
+  const checkWin=useCallback(o=>{for(let p=0;p<4;p++)if(o.every(x=>x===p))return p;return null;},[]);
+  const contOwners=useMemo(()=>CONT.map(c=>{if(!owners.length)return-1;const f=owners[c.ids[0]];if(f<0)return-1;return c.ids.every(id=>owners[id]===f)?f:-1;}),[owners]);
+
+  useEffect(()=>{if(hovered!==null&&!combat&&owners.length){const ho=owners[hovered];setSubMsg(`${NAMES[hovered]} · ${CONT[TD[hovered].c].name}${ho>=0?' · '+PLAYERS[ho].name+' · '+troops[hovered]:' · Unclaimed'}`);}else setSubMsg("\u00A0");},[hovered,combat,owners,troops]);
+  useEffect(()=>{if(!owners.length)return;const cur=new Set();contOwners.forEach((o,ci)=>{if(o===0)cur.add(ci);});cur.forEach(ci=>{if(!prevCapRef.current.has(ci))setTimeout(()=>{Narrator.continentCaptured(CONT[ci].name);showNarr(`🏴‍☠️ ${CONT[ci].name} is yours! +${CONT[ci].bonus}!`);},500);});prevCapRef.current=cur;},[contOwners,owners.length,showNarr]);
+
+  const startGame=useCallback(()=>{SFX.click();
+    // Re-roll AI personalities each game for variety
+    aiPersonalities=pickPersonalities();
+    PLAYERS[1].personality=aiPersonalities[0];PLAYERS[2].personality=aiPersonalities[1];PLAYERS[3].personality=aiPersonalities[2];
+    const ow=new Array(30).fill(-1);const tr=new Array(30).fill(0);setOwners(ow);setTroops(tr);setCurP(0);setSetupPhase(true);setClaimIndex(0);setPhase("claim");setTurnNum(1);setAiActing(false);setMsg("Claim a territory, General.");setSubMsg("Snake draft — you pick first.");setAtkFrom(null);setCombat(null);setRollingDice(null);setFortSrc(null);setFortDst(null);setFortAmt(1);setMoveAmt(1);setDeck(createDeck());setHands([[],[],[],[]]);setEarnedCard(false);setShowCards(false);setTradeCount(0);prevCapRef.current=new Set();setScreen("game");setTimeout(()=>{SFX.turnStart();Narrator.gameStart();showNarr("🏴‍☠️ Snake draft begins!");},400);},[showNarr]);
+  useEffect(()=>()=>{clearTimeout(timerRef.current);clearInterval(rollTimer.current);clearTimeout(narrTimer.current);},[]);
+  const drawCardFor=useCallback((pid,dk,hds)=>{if(dk.length===0)return{deck:dk,hands:hds};const nd=[...dk],nh=hds.map(h=>[...h]);nh[pid].push(nd.pop());while(nh[pid].length>=5){const sets=findValidSets(nh[pid]);if(!sets.length)break;sets[0].forEach(c=>{const idx=nh[pid].indexOf(c);if(idx>=0)nh[pid].splice(idx,1);});}return{deck:nd,hands:nh};},[]);
+
+  const nextTurn=useCallback((ow,tr,dk,hds,tc)=>{let next=(curP+1)%4,tries=0;while(!ow.some(o=>o===next)&&tries<4){next=(next+1)%4;tries++;}if(next===0)setTurnNum(n=>n+1);setCurP(next);setAtkFrom(null);setCombat(null);setRollingDice(null);setFortSrc(null);setFortDst(null);setFortAmt(1);setMoveAmt(1);setEarnedCard(false);
+    if(PLAYERS[next].isAI){setAiActing(true);setPhase("reinforce");setMsg(`${PLAYERS[next].name} plotting...`);timerRef.current=setTimeout(()=>{const res=aiPlay(next,ow,tr,turnNum);setOwners(res.owners);setTroops(res.troops);let nDk=dk,nHds=hds;if(res.conquered>0){const r=drawCardFor(next,dk,hds);nDk=r.deck;nHds=r.hands;setDeck(nDk);setHands(nHds);}const w=checkWin(res.owners);if(w!==null){setScreen("over");if(w===0){setMsg("VICTORY!");SFX.victory();setTimeout(()=>Narrator.victory(),500);}else{setMsg("Defeat...");SFX.defeat();setTimeout(()=>Narrator.defeat(PLAYERS[w].name),500);}setAiActing(false);return;}const pn=PLAYERS[next].name;if(res.conquered>0){setMsg(`${pn}: conquered ${res.conquered}.`);Narrator.aiConquer(pn);}else setMsg(`${pn}: held.`);setAiActing(false);timerRef.current=setTimeout(()=>nextTurn(res.owners,res.troops,nDk,nHds,tc),1200);},800+Math.random()*500);
+    }else{const r=calcReinf(0,ow);setReinf(r);setPhase("reinforce");setMsg(`Your turn! ${r} reinforcements.`);SFX.turnStart();Narrator.turnStart();showNarr("🏴‍☠️ Yer turn!");}
+  },[curP,checkWin,drawCardFor,showNarr]);
+
+  const openCombat=(f,t)=>{SFX.click();setCombat({from:f,to:t,atkTroops:troops[f],defTroops:troops[t],log:[],phase:'pick'});setMoveAmt(1);Narrator.combatStart(NAMES[t]);};
+  const rollCombatDice=numAtk=>{if(!combat||combat.phase==='rolling')return;const dc=Math.min(2,combat.defTroops);setCombat(c=>({...c,phase:'rolling'}));let frame=0;setRollingDice({atk:Array(numAtk).fill(1),def:Array(dc).fill(1)});SFX.diceRoll();rollTimer.current=setInterval(()=>{frame++;if(frame%2===0)SFX.diceTick();setRollingDice({atk:Array.from({length:numAtk},()=>Math.floor(Math.random()*6)+1),def:Array.from({length:dc},()=>Math.floor(Math.random()*6)+1)});if(frame>=14){clearInterval(rollTimer.current);const result=resolveCombat(numAtk,dc);setRollingDice({atk:result.aD,def:result.dD});SFX.attackHit();const nA=combat.atkTroops-result.aL,nD=combat.defTroops-result.dL;let log=`⚔ [${result.aD.join(',')}] vs [${result.dD.join(',')}]`;if(result.aL>0)log+=` · lost ${result.aL}`;if(result.dL>0)log+=` · killed ${result.dL}`;if(nD<=0){SFX.conquered();setTimeout(()=>Narrator.conquered(NAMES[combat.to]),300);setCombat(c=>({...c,atkTroops:nA,defTroops:0,phase:'won',log:[...c.log,log+' — CONQUERED!']}));}else if(nA<=1){Narrator.noTroops();setCombat(c=>({...c,atkTroops:nA,defTroops:nD,phase:'defeated',log:[...c.log,log+' — No troops!']}));}else{if(result.dL>result.aL)Narrator.diceWin();else if(result.aL>0)Narrator.diceLose();setCombat(c=>({...c,atkTroops:nA,defTroops:nD,phase:'pick',log:[...c.log,log]}));}}},55);};
+  const finishCombat=mv=>{if(!combat)return;const nt=[...troops],no=[...owners];nt[combat.from]=combat.atkTroops;if(combat.phase==='won'){no[combat.to]=0;const m=Math.min(mv||1,combat.atkTroops-1);nt[combat.from]-=m;nt[combat.to]=m;setJustConquered(combat.to);setTimeout(()=>setJustConquered(null),1200);if(!earnedCard){setEarnedCard(true);if(deck.length>0){const nd=[...deck],nh=hands.map(h=>[...h]);nh[0].push(nd.pop());setDeck(nd);setHands(nh);SFX.cardEarned();setMsg(`${NAMES[combat.to]} conquered! Card earned.`);}else setMsg(`Conquered!`);}else setMsg(`Conquered!`);}else{nt[combat.to]=combat.defTroops;SFX.retreat();Narrator.retreat();setMsg(`Withdrew.`);}setOwners(no);setTroops(nt);setCombat(null);setRollingDice(null);setAtkFrom(null);const w=checkWin(no);if(w!==null){setScreen("over");setMsg("VICTORY!");SFX.victory();setTimeout(()=>Narrator.victory(),500);}};
+  const tradeCards=set=>{const nh=hands.map(h=>[...h]);set.forEach(c=>{const idx=nh[0].findIndex(x=>x.type===c.type&&x.territory===c.territory);if(idx>=0)nh[0].splice(idx,1);});const bonus=TRADE_VAL[Math.min(tradeCount,TRADE_VAL.length-1)];setHands(nh);setTradeCount(tc=>tc+1);setReinf(r=>r+bonus);setMsg(`+${bonus} bonus troops!`);if(phase!=='reinforce')setPhase('reinforce');SFX.cardTrade();Narrator.cardTrade(bonus);};
+
+  const advanceSnakeDraft=(no,nt,nextCI)=>{const allClaimed=no.every(o=>o!==-1);if(allClaimed){setSetupPhase(false);for(let i=0;i<30;i++)nt[i]+=5;setTroops([...nt]);setCurP(0);const r=calcReinf(0,no);setReinf(r);setPhase("reinforce");setMsg(`Draft complete! Deploy ${r} troops.`);setSubMsg("The war begins.");SFX.turnStart();Narrator.deployDone();showNarr("🏴‍☠️ To war!");return;}const nextP=snakeOrder[nextCI%snakeOrder.length];setClaimIndex(nextCI);setCurP(nextP);if(PLAYERS[nextP].isAI){setAiActing(true);setMsg(`${PLAYERS[nextP].name} choosing...`);setTimeout(()=>{const unclaimed=no.map((o,i)=>o===-1?i:null).filter(v=>v!==null);const pers=PLAYERS[nextP].personality||'admiral';const scored=unclaimed.map(t=>{let s=1+Math.random()*3;const cont=CONT[TD[t].c];const myInCont=cont.ids.filter(id=>no[id]===nextP).length;if(pers==='turtle'||pers==='admiral'){if(myInCont>0)s+=myInCont*4;if(cont.ids.length<=4)s+=3;}else if(pers==='expansionist'){if(myInCont===0)s+=5;s+=ADJ[t].length*0.5;}else if(pers==='pirate'){if(ADJ[t].some(nb=>isSeaRoute(t,nb)))s+=6;}else if(pers==='berserker'){s+=ADJ[t].length;}else if(pers==='opportunist'){s+=ADJ[t].filter(nb=>no[nb]===-1).length*1.5;}return{item:t,score:s};});const pick=weightedPick(scored)||unclaimed[0];const nno=[...no],nnt=[...nt];nno[pick]=nextP;nnt[pick]=1;setOwners(nno);setTroops(nnt);SFX.troopPlace();setAiActing(false);advanceSnakeDraft(nno,nnt,nextCI+1);},500);}else{setMsg("Claim a territory, General.");}};
+
+  const clickTerr=id=>{if(aiActing||screen!=="game")return;
+    if(phase==='claim'){if(owners[id]!==-1)return;const ap=snakeOrder[claimIndex%snakeOrder.length];if(ap!==0)return;const no=[...owners],nt=[...troops];no[id]=0;nt[id]=1;setOwners(no);setTroops(nt);SFX.troopPlace();advanceSnakeDraft(no,nt,claimIndex+1);return;}
+    if(curP!==0||combat)return;
+    if(phase==='reinforce'){if(owners[id]!==0||reinf<=0)return;const nt=[...troops];nt[id]++;setTroops(nt);const rem=reinf-1;setReinf(rem);SFX.troopPlace();if(rem<=0){setPhase('attack');setMsg('Attack! Select territory, then enemy.');Narrator.deployDone();}else setMsg(`${rem} remaining.`);}
+    else if(phase==='attack'){if(atkFrom===null){if(owners[id]===0&&troops[id]>=2){setAtkFrom(id);SFX.click();setMsg(`${NAMES[id]} (${troops[id]}). Click enemy.`);}}else{if(id===atkFrom){setAtkFrom(null);setMsg('Deselected.');return;}if(owners[id]===0&&troops[id]>=2){setAtkFrom(id);SFX.click();setMsg(`${NAMES[id]} (${troops[id]}).`);return;}if(owners[id]!==0&&ADJ[atkFrom].includes(id))openCombat(atkFrom,id);}}
+    else if(phase==='fortify'){if(owners[id]!==0)return;if(fortSrc===null){if(troops[id]>=2){setFortSrc(id);setFortAmt(1);SFX.click();setMsg(`From ${NAMES[id]}.`);}}else{if(id===fortSrc){setFortSrc(null);setFortDst(null);setMsg('Deselected.');return;}if(ADJ[fortSrc].includes(id)&&owners[id]===0){setFortDst(id);setFortAmt(Math.max(1,Math.floor((troops[fortSrc]-1)/2)));SFX.click();setMsg(`${NAMES[fortSrc]} → ${NAMES[id]}`);}}}};
+  const executeFortify=()=>{if(fortSrc===null||fortDst===null)return;const nt=[...troops];nt[fortSrc]-=fortAmt;nt[fortDst]+=fortAmt;setTroops(nt);SFX.troopPlace();setLastFortFrom(fortSrc);setLastFortTo(fortDst);setTimeout(()=>{setLastFortFrom(null);setLastFortTo(null);},1500);setMsg(`Moved ${fortAmt}.`);setFortSrc(null);setFortDst(null);setTimeout(()=>nextTurn(owners,nt,deck,hands,tradeCount),500);};
+  const endAttacks=()=>{SFX.click();setPhase('fortify');setAtkFrom(null);setMsg('Fortify or end turn.');};
+  const endTurn=()=>{SFX.click();Narrator.endTurn();setFortSrc(null);setFortDst(null);nextTurn(owners,troops,deck,hands,tradeCount);};
+
+  const validSets=useMemo(()=>findValidSets(hands[0]||[]),[hands]);const mustTrade=(hands[0]||[]).length>=5;const isMyTurn=curP===0&&!aiActing;const maxFort=fortSrc!==null?troops[fortSrc]-1:0;
+
+  if(screen==="title")return(<div style={{height:'100vh',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',background:'radial-gradient(ellipse at 50% 40%,#0d2240,#081428,#040a14)',textAlign:'center',padding:40}}><div style={{fontSize:13,letterSpacing:8,color:'#4a7090',marginBottom:16}}>⚔ A GAME OF CONQUEST ⚔</div><h1 style={{fontSize:58,fontWeight:900,margin:'8px 0',background:'linear-gradient(180deg,#fde68a,#d4a04a,#a07020)',WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent',lineHeight:1.1}}>HONDURAN ISLES</h1><p style={{fontSize:17,fontFamily:"'Crimson Text',serif",color:'#8aa8c8',maxWidth:540,margin:'20px 0 32px',lineHeight:1.7}}>Six islands. Four commanders. One pirate narrator. Snake draft territory selection. Total war.</p><div style={{display:'flex',gap:14,marginBottom:36,flexWrap:'wrap',justifyContent:'center'}}>{PLAYERS.map((p,i)=><div key={i} style={{padding:'10px 20px',borderRadius:8,border:`2px solid ${p.color}`,background:'#0a1428',color:p.color,fontSize:14,fontWeight:700,textAlign:'center'}}>{i===0?'👤 ':'🤖 '}{p.name}{p.personality&&<div style={{fontSize:10,fontWeight:400,color:'#8aa8c8',fontFamily:"'Crimson Text',serif",marginTop:2}}>{AI_LABELS[p.personality]}</div>}</div>)}</div><button onClick={startGame} className="btn" style={{padding:'18px 60px',fontSize:24,fontWeight:900,background:'linear-gradient(180deg,#d4a04a,#704818)',color:'#fef3c7',border:'2px solid #fbbf24',borderRadius:14,boxShadow:'0 4px 30px rgba(200,140,40,.4)',letterSpacing:3}}>BEGIN CONQUEST</button><div style={{marginTop:44,fontSize:14,fontFamily:"'Crimson Text',serif",color:'#506880',maxWidth:600,lineHeight:1.7,textAlign:'left'}}><strong style={{color:'#8aa8c8'}}>Rules:</strong> Snake-draft territories → Deploy → Attack (1–3 dice) → Fortify. Conquer ≥1/turn for a card. Trade sets for bonus troops.</div></div>);
+
+  if(screen==="over"){const w=checkWin(owners);return(<div style={{height:'100vh',display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',background:'radial-gradient(ellipse at 50% 40%,#0d2240,#081428)',textAlign:'center',padding:40}}><div style={{fontSize:80,marginBottom:20}}>{w===0?'👑':'💀'}</div><h1 style={{fontSize:50,color:w===0?'#fde68a':'#ff5252'}}>{w===0?'¡VICTORIA GLORIOSA!':'Defeat'}</h1><p style={{fontSize:20,fontFamily:"'Crimson Text',serif",color:'#8aa8c8',margin:'16px 0 40px'}}>{w===0?'General Herrera conquers all.':`${PLAYERS[w]?.name} conquered all.`}</p><button onClick={startGame} className="btn" style={{padding:'16px 48px',fontSize:22,fontWeight:700,background:'linear-gradient(180deg,#d4a04a,#704818)',color:'#fef3c7',border:'2px solid #fbbf24',borderRadius:12}}>PLAY AGAIN</button></div>);}
+
+  return(<div style={{height:'100vh',display:'flex',flexDirection:'column',background:'#07101e',overflow:'hidden',position:'relative'}}>
+    {narrVis&&<div style={{position:'absolute',top:56,left:186,zIndex:100,padding:'8px 20px',borderRadius:10,background:'linear-gradient(180deg,#2a1800,#1a0e00)',border:'2px solid #d4a04a',animation:'narratorPulse 2s infinite',maxWidth:340,textAlign:'center'}}><div style={{fontSize:13,color:'#fde68a',fontFamily:"'Crimson Text',serif",fontStyle:'italic',fontWeight:600}}>{narrText}</div></div>}
+    {/* TOP */}
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'5px 16px',background:'linear-gradient(180deg,#0c1a2e,#091420)',borderBottom:'1px solid #1a3050',flexShrink:0,gap:8}}>
+      <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>{PLAYERS.map((p,i)=>{if(counts[i]===0&&owners.length>0&&!owners.includes(-1))return<span key={i} style={{fontSize:12,color:p.color,opacity:.2,textDecoration:'line-through',padding:'4px 8px'}}>{p.name}</span>;return<div key={i} style={{display:'flex',alignItems:'center',gap:6,padding:'5px 12px',borderRadius:6,background:curP===i?'#0a1428':'transparent',border:curP===i?`2px solid ${p.color}`:'2px solid transparent'}}><div style={{width:10,height:10,borderRadius:'50%',background:p.color,boxShadow:curP===i?`0 0 10px ${p.color}`:'none'}}/><span style={{fontSize:13,color:p.color,fontWeight:curP===i?700:400}}>{p.name}</span>{p.personality&&<span style={{fontSize:9,color:'#506880',fontFamily:"'Crimson Text',serif",fontStyle:'italic'}}>({AI_LABELS[p.personality]})</span>}<span style={{fontSize:11,color:'#506880'}}>({counts[i]})</span></div>;})}</div>
+      <div style={{display:'flex',gap:10,alignItems:'center'}}><span style={{fontSize:12,color:'#506880',fontFamily:"'Crimson Text',serif"}}>Turn {turnNum}</span>{isMyTurn&&phase!=='claim'&&<button onClick={()=>{SFX.click();setShowCards(!showCards)}} className="btn" style={{padding:'4px 14px',fontSize:11,background:showCards?'#4a3000':'#0c1a2e',color:showCards?'#ffd740':'#6a8aaa',border:'1px solid '+(showCards?'#ffd740':'#1a3050'),borderRadius:6}}>CARDS ({(hands[0]||[]).length}){mustTrade?' ⚠':''}</button>}<span style={{padding:'4px 16px',borderRadius:6,fontSize:12,fontWeight:700,letterSpacing:1,background:phase==='claim'?'#3a2e00':phase==='reinforce'?'#0a2e4a':phase==='attack'?'#4a0a0a':'#0a3a20',color:phase==='claim'?'#ffd740':phase==='reinforce'?'#29b6f6':phase==='attack'?'#ff5252':'#69f0ae'}}>{phase==='claim'?'DRAFT':phase==='reinforce'?`DEPLOY (${reinf})`:phase==='attack'?'ATTACK':'FORTIFY'}</span></div>
+    </div>
+    {/* MSG — FIXED HEIGHT */}
+    <div style={{padding:'4px 20px',background:'#091018',borderBottom:'1px solid #0f1e34',textAlign:'center',flexShrink:0,height:44,display:'flex',flexDirection:'column',justifyContent:'center'}}><div style={{fontSize:14,color:'#c0d8f0',fontFamily:"'Crimson Text',serif",lineHeight:1.2}}>{msg}</div><div style={{fontSize:11,color:'#6a9abb',fontFamily:"'Crimson Text',serif",lineHeight:1.2,minHeight:14}}>{subMsg}</div></div>
+    <div style={{flex:1,display:'flex',minHeight:0,position:'relative'}}>
+      {/* SIDEBAR */}
+      <div style={{width:170,flexShrink:0,background:'#060e1c',borderRight:'1px solid #1a3050',padding:'14px 10px',overflowY:'auto'}}>
+        <div style={{fontSize:10,fontWeight:900,letterSpacing:2,color:'#6a8aaa',textAlign:'center',marginBottom:10,paddingBottom:8,borderBottom:'1px solid #1a3050'}}>ISLAND BONUSES</div>
+        {CONT.map((c,ci)=>{const cap=contOwners[ci]>=0;const cc=cap?PLAYERS[contOwners[ci]].color:'#708090';return<div key={ci} style={{padding:'7px 6px',borderRadius:6,background:cap?`${cc}15`:'transparent',border:cap?`1px solid ${cc}40`:'1px solid transparent',marginBottom:5}}><div style={{display:'flex',alignItems:'center',justifyContent:'space-between'}}><span style={{fontSize:10,color:cap?cc:'#a0a0a0',fontWeight:700,fontFamily:"'Crimson Text',serif",lineHeight:1.2,...(cap?{animation:'legendGlow 2s infinite'}:{})}}>{c.name}</span><span style={{fontSize:14,fontWeight:900,color:cap?cc:(c.bonus>=5?'#ffd740':'#607080'),marginLeft:6,...(cap?{animation:'bonusPulse 2s infinite'}:{})}}>+{c.bonus}</span></div></div>;})}
+      </div>
+      {/* MAP */}
+      <div style={{flex:1,position:'relative',minHeight:0}}>
+        <svg viewBox="0 0 1080 660" style={{width:'100%',height:'100%',display:'block'}} preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <radialGradient id="ocean"><stop offset="0%" stopColor="#0e2240"/><stop offset="100%" stopColor="#060e1c"/></radialGradient>
+            <filter id="gl"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="sgl"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="cgl"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            {/* Arrow marker for attack/fortify paths */}
+            <marker id="arrAtk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L8,5 L0,9Z" fill="#ff5252"/></marker>
+            <marker id="arrFort" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M0,1 L8,5 L0,9Z" fill="#29b6f6"/></marker>
+            {/* Subtle inner shadow for territory depth */}
+            <filter id="innerDepth"><feOffset dx="0" dy="1"/><feGaussianBlur stdDeviation="1.5" result="s"/><feComposite in="SourceGraphic" in2="s" operator="over"/></filter>
+          </defs>
+          <rect width="1080" height="660" fill="url(#ocean)"/>
+
+          {/* ── Layer 1: Sea routes (lowest visual priority) ── */}
+          {SEA_ROUTES.map(([a,b],i)=><line key={`sr${i}`} x1={TD[a].cx} y1={TD[a].cy} x2={TD[b].cx} y2={TD[b].cy} stroke="#c8a040" strokeWidth={1.5} strokeDasharray="8,6" opacity={.4}/>)}
+          {OFFSHORE.map(([a,b],i)=><line key={`of${i}`} x1={TD[a].cx} y1={TD[a].cy} x2={TD[b].cx} y2={TD[b].cy} stroke="#6a8898" strokeWidth={1} strokeDasharray="4,4" opacity={.3}/>)}
+
+          {/* ── Layer 2: Continent capture glow ── */}
+          {CONT.map((c,ci)=>{const ow=contOwners[ci];if(ow<0)return null;const p=PLAYERS[ow];return c.ids.map(tid=><path key={`cg${ci}-${tid}`} d={TD[tid].p} fill="none" stroke={p.color} strokeWidth={5} filter="url(#cgl)"><animate attributeName="stroke-opacity" values=".3;.7;.3" dur="2s" repeatCount="indefinite"/></path>);})}
+
+          {/* ── Layer 3: Island continent names (behind territories) ── */}
+          {CONT.map((c,ci)=>{const cap=contOwners[ci]>=0;const cc=cap?PLAYERS[contOwners[ci]].color:'#7aa0c0';const fs=c.ids.length>=6?17:15;return<text key={`cn${ci}`} x={c.lx} y={c.ly} textAnchor="middle" fontSize={fs} fontWeight="900" fontFamily="'Cinzel',serif" letterSpacing="4" fill={cap?cc:'#7aa0c0'} stroke="#030810" strokeWidth="4" paintOrder="stroke" opacity={cap?1:.6} style={cap?{animation:'legendGlow 3s infinite'}:{}}>{c.name}</text>;})}
+
+          {/* ── Layer 4: Territory shapes — OWNERSHIP TINTING + SEPARATION ── */}
+          {TD.map((t,i)=>{
+            const cont=CONT[t.c];
+            const ow=owners[i];
+            const p=ow>=0?PLAYERS[ow]:null;
+            const isSel=atkFrom===i||fortSrc===i;
+            const isAtkTgt=atkFrom!==null&&ADJ[atkFrom].includes(i)&&ow!==0&&ow!==-1&&phase==='attack';
+            const isFortTgt=fortSrc!==null&&ADJ[fortSrc].includes(i)&&ow===0&&phase==='fortify';
+            const isHov=hovered===i;
+            const wasConquered=justConquered===i;
+            const wasFortTo=lastFortTo===i;
+            const wasFortFrom=lastFortFrom===i;
+            const canClick=isMyTurn&&!combat&&((phase==='claim'&&ow===-1)||(phase==='reinforce'&&ow===0)||(phase==='attack')||(phase==='fortify'&&ow===0));
+
+            // Owner-tinted border color
+            const borderColor = isSel ? '#ffd740' : isHov ? '#fff' : ow===-1 ? '#2a4060' : p ? p.color : cont.border;
+            const borderWidth = isSel ? 3 : isHov ? 2.5 : 1.8;
+
+            return<g key={`t${i}`} onClick={()=>clickTerr(i)} onMouseEnter={()=>setHovered(i)} onMouseLeave={()=>setHovered(null)} style={{cursor:canClick?'pointer':'default'}}>
+
+              {/* Selection glow — animated pulse */}
+              {isSel&&<path d={t.p} fill="none" stroke="#ffd740" strokeWidth={4} opacity={.7} style={{animation:'selPulse 1.5s infinite'}}/>}
+
+              {/* Attack target — pulsing red overlay */}
+              {isAtkTgt&&<path d={t.p} fill="#ff5252" opacity={.12} filter="url(#gl)"><animate attributeName="opacity" values=".05;.18;.05" dur="1s" repeatCount="indefinite"/></path>}
+
+              {/* Fortify target — steady blue tint */}
+              {isFortTgt&&<path d={t.p} fill="#29b6f6" opacity={.1} filter="url(#gl)"/>}
+
+              {/* BASE TERRITORY FILL — island color */}
+              <path d={t.p} fill={ow===-1?'#1a2a3a':cont.fill} stroke={borderColor}
+                strokeWidth={borderWidth} strokeLinejoin="round" filter="url(#innerDepth)"/>
+
+              {/* OWNERSHIP TINT OVERLAY — semi-transparent player color wash */}
+              {ow>=0&&<path d={t.p} fill={p.color} opacity={.12} style={{pointerEvents:'none'}}/>}
+
+              {/* Conquest flash — bright white burst that fades */}
+              {wasConquered&&<path d={t.p} fill="#fff" style={{animation:'conquestFlash 1.2s forwards',pointerEvents:'none'}}/>}
+
+              {/* Fortify shimmer — brief glow on receiving territory */}
+              {wasFortTo&&<path d={t.p} fill="#29b6f6" opacity={.15} style={{animation:'conquestFlash 1.5s forwards',pointerEvents:'none'}}/>}
+              {wasFortFrom&&<path d={t.p} fill="#ff8a00" opacity={.1} style={{animation:'conquestFlash 1.5s forwards',pointerEvents:'none'}}/>}
+
+              {/* Territory name — high contrast, never lost */}
+              <text x={t.cx} y={t.cy+(t.ndy!=null?t.ndy:24)} textAnchor="middle" fontSize="8.5" fontFamily="'Crimson Text',serif" fontWeight="900"
+                fill={ow===-1?'#4a6a8a':'#2a1800'} stroke={ow===-1?'#1a2a3a':cont.fill} strokeWidth="2.5" paintOrder="stroke" opacity={.95}>{NAMES[i]}</text>
+            </g>;})}
+
+          {/* ── Layer 5: Attack arrow — drawn from selected to hovered target ── */}
+          {atkFrom!==null&&hovered!==null&&owners[hovered]!==0&&owners[hovered]!==-1&&ADJ[atkFrom].includes(hovered)&&phase==='attack'&&(
+            <line x1={TD[atkFrom].cx} y1={TD[atkFrom].cy} x2={TD[hovered].cx} y2={TD[hovered].cy}
+              stroke="#ff5252" strokeWidth={2.5} strokeDasharray="6,4" opacity={.8} markerEnd="url(#arrAtk)"/>
+          )}
+
+          {/* Fortify arrow — from source to hovered destination */}
+          {fortSrc!==null&&hovered!==null&&owners[hovered]===0&&ADJ[fortSrc].includes(hovered)&&phase==='fortify'&&(
+            <line x1={TD[fortSrc].cx} y1={TD[fortSrc].cy} x2={TD[hovered].cx} y2={TD[hovered].cy}
+              stroke="#29b6f6" strokeWidth={2} strokeDasharray="5,4" opacity={.7} markerEnd="url(#arrFort)"/>
+          )}
+
+          {/* Fortify movement arrow — shows after executing */}
+          {lastFortFrom!==null&&lastFortTo!==null&&(
+            <line x1={TD[lastFortFrom].cx} y1={TD[lastFortFrom].cy} x2={TD[lastFortTo].cx} y2={TD[lastFortTo].cy}
+              stroke="#29b6f6" strokeWidth={2} opacity={.5} markerEnd="url(#arrFort)" style={{animation:'conquestFlash 1.5s forwards'}}/>
+          )}
+
+          {/* ── Layer 6: Ship markers (highest visual priority) ── */}
+          {TD.map((t,i)=>{if(!owners.length||owners[i]<0)return null;const p=PLAYERS[owners[i]]||PLAYERS[0];const isSel=atkFrom===i||fortSrc===i;return<g key={`sh${i}`} onClick={()=>clickTerr(i)} onMouseEnter={()=>setHovered(i)} onMouseLeave={()=>setHovered(null)} style={{cursor:'pointer'}}><ShipMarker x={t.cx} y={t.cy} count={troops[i]} color={p.color} selected={isSel}/></g>;})}
+        </svg>
+        {/* COMBAT */}
+        {combat&&(<div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(4,8,16,.75)',zIndex:50}}><div className="modal" style={{background:'linear-gradient(180deg,#0f1e34,#091420)',border:'2px solid #1a3050',borderRadius:16,padding:28,minWidth:480,maxWidth:560,boxShadow:'0 20px 80px rgba(0,0,0,.8)'}}><div style={{textAlign:'center',marginBottom:16}}><div style={{fontSize:10,letterSpacing:5,color:'#506880',marginBottom:4}}>⚔ BATTLE FOR ⚔</div><div style={{fontSize:20,fontWeight:900,color:'#ffd740'}}>{NAMES[combat.to]}</div></div><div style={{display:'flex',justifyContent:'space-around',alignItems:'center',marginBottom:18}}><div style={{textAlign:'center'}}><div style={{fontSize:11,color:'#81d4fa'}}>GENERAL HERRERA</div><div style={{fontSize:9,color:'#506880',marginTop:2,marginBottom:4,fontFamily:"'Crimson Text',serif"}}>{NAMES[combat.from]}</div><div style={{fontSize:38,fontWeight:900,color:PLAYERS[0].color}}>{combat.atkTroops}</div></div><div style={{fontSize:26,color:'#2a4060'}}>⚔</div><div style={{textAlign:'center'}}><div style={{fontSize:11,color:'#ffcdd2'}}>DEFENDING</div><div style={{fontSize:9,color:'#506880',marginTop:2,marginBottom:4,fontFamily:"'Crimson Text',serif"}}>{NAMES[combat.to]}</div><div style={{fontSize:38,fontWeight:900,color:PLAYERS[owners[combat.to]]?.color||'#ff5252'}}>{combat.defTroops}</div></div></div>{rollingDice&&(<div style={{display:'flex',justifyContent:'center',gap:20,marginBottom:14,padding:'12px 0',background:'#060e1c',borderRadius:10}}><div style={{display:'flex',gap:4,alignItems:'center'}}><span style={{fontSize:9,color:'#29b6f6',marginRight:4}}>ATK</span>{rollingDice.atk.map((v,i)=><DiceFace key={i} value={v} color="atk" size={46} shaking={combat.phase==='rolling'}/>)}</div><div style={{width:1,background:'#1a3050'}}/><div style={{display:'flex',gap:4,alignItems:'center'}}><span style={{fontSize:9,color:'#ff5252',marginRight:4}}>DEF</span>{rollingDice.def.map((v,i)=><DiceFace key={i} value={v} color="def" size={46} shaking={combat.phase==='rolling'}/>)}</div></div>)}{combat.log.length>0&&(<div style={{maxHeight:90,overflowY:'auto',marginBottom:12,padding:'6px 10px',background:'#060e1c',borderRadius:8,border:'1px solid #1a3050'}}>{combat.log.map((l,i)=><div key={i} style={{fontSize:11,fontFamily:"'Crimson Text',serif",color:l.includes('CONQUERED')?'#ffd740':l.includes('No troops')?'#ff5252':'#8aa8c8',padding:'2px 0',borderBottom:i<combat.log.length-1?'1px solid #0f1e34':'none'}}>{l}</div>)}</div>)}<div style={{display:'flex',justifyContent:'center',gap:8,flexWrap:'wrap'}}>{combat.phase==='pick'&&<><div style={{fontSize:12,color:'#6a8aaa',width:'100%',textAlign:'center',marginBottom:6,fontFamily:"'Crimson Text',serif"}}>Choose dice (max = troops−1, up to 3)</div>{[1,2,3].map(n=>{const ok=n<=combat.atkTroops-1;return<button key={n} disabled={!ok} onClick={()=>rollCombatDice(n)} className="btn" style={{padding:'10px 24px',fontSize:16,background:ok?'#0a2e4a':'#0a0a14',color:ok?'#29b6f6':'#2a3040',border:`2px solid ${ok?'#29b6f6':'#1a1a2a'}`,cursor:ok?'pointer':'not-allowed',opacity:ok?1:.35}}>Roll {n}</button>})}<button onClick={()=>{SFX.retreat();Narrator.retreat();finishCombat(0);}} className="btn" style={{padding:'10px 18px',fontSize:13,background:'#4a0a0a',color:'#ffcdd2',border:'2px solid #ff5252'}}>Retreat</button></>}{combat.phase==='rolling'&&<div style={{fontSize:14,color:'#ffd740',fontFamily:"'Crimson Text',serif",padding:10,animation:'pulse 1s infinite'}}>Rolling...</div>}{combat.phase==='won'&&(<div style={{width:'100%',textAlign:'center'}}><div style={{fontSize:16,color:'#69f0ae',fontWeight:900,marginBottom:12}}>¡CONQUISTADO!</div><div style={{fontSize:12,color:'#8aa8c8',marginBottom:8,fontFamily:"'Crimson Text',serif"}}>March in (1–{combat.atkTroops-1}):</div><div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:12,marginBottom:10}}><input type="range" min={1} max={combat.atkTroops-1} value={moveAmt} onChange={e=>setMoveAmt(parseInt(e.target.value))} style={{width:180,accentColor:'#69f0ae'}}/><span style={{fontSize:24,fontWeight:900,color:'#69f0ae',minWidth:30}}>{moveAmt}</span></div><button onClick={()=>finishCombat(moveAmt)} className="btn" style={{padding:'10px 30px',fontSize:14,background:'#0a3a20',color:'#b9f6ca',border:'2px solid #69f0ae'}}>March In</button></div>)}{combat.phase==='defeated'&&(<div style={{textAlign:'center'}}><div style={{fontSize:14,color:'#ff5252',fontWeight:700,marginBottom:10}}>No troops left!</div><button onClick={()=>{SFX.retreat();finishCombat(0);}} className="btn" style={{padding:'10px 24px',fontSize:13,background:'#4a0a0a',color:'#ffcdd2',border:'2px solid #ff5252'}}>Withdraw</button></div>)}</div></div></div>)}
+        {/* CARDS */}
+        {showCards&&isMyTurn&&(<div style={{position:'absolute',top:0,right:0,width:280,height:'100%',background:'linear-gradient(180deg,#0c1a2e,#091420)',borderLeft:'2px solid #1a3050',padding:16,overflowY:'auto',zIndex:40}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}><span style={{fontSize:15,fontWeight:700,color:'#ffd740'}}>Cards</span><button onClick={()=>{SFX.click();setShowCards(false)}} style={{background:'none',border:'none',color:'#506880',fontSize:20,cursor:'pointer'}}>✕</button></div>{!(hands[0]||[]).length?<div style={{fontSize:13,color:'#506880',fontFamily:"'Crimson Text',serif"}}>No cards yet.</div>:<div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:12}}>{(hands[0]||[]).map((card,i)=><div key={i} style={{width:78,padding:'8px 4px',borderRadius:8,border:`2px solid ${CARD_CLR[card.type]}`,background:'#060e1c',textAlign:'center'}}><div style={{fontSize:22}}>{CARD_SYM[card.type]}</div><div style={{fontSize:8,color:CARD_CLR[card.type],fontWeight:700,marginTop:2,textTransform:'uppercase'}}>{card.type}</div></div>)}</div>}{mustTrade&&<div style={{fontSize:12,color:'#ff5252',fontWeight:700,marginBottom:6}}>⚠ Must trade!</div>}{validSets.length>0&&<div><div style={{fontSize:11,color:'#6a8aaa',marginBottom:6,fontFamily:"'Crimson Text',serif"}}>Next = <span style={{color:'#ffd740',fontWeight:700}}>{TRADE_VAL[Math.min(tradeCount,TRADE_VAL.length-1)]}</span>:</div>{validSets.map((set,i)=><button key={i} onClick={()=>tradeCards(set)} className="btn" style={{display:'flex',alignItems:'center',gap:6,width:'100%',padding:'8px 10px',marginBottom:5,borderRadius:8,border:'1px solid #1a3050',background:'#0c1a2e'}}>{set.map((c,j)=><span key={j} style={{fontSize:16}}>{CARD_SYM[c.type]}</span>)}<span style={{fontSize:11,color:'#ffd740',marginLeft:'auto',fontWeight:700}}>+{TRADE_VAL[Math.min(tradeCount,TRADE_VAL.length-1)]}</span></button>)}</div>}</div>)}
+      </div>
+    </div>
+    {/* BOTTOM */}
+    <div style={{padding:'5px 18px',background:'#091420',borderTop:'1px solid #1a3050',display:'flex',alignItems:'center',justifyContent:'flex-end',gap:8,flexShrink:0,minHeight:40}}>
+      {isMyTurn&&phase==='fortify'&&fortSrc!==null&&fortDst!==null&&(<div style={{display:'flex',alignItems:'center',gap:10,marginRight:'auto'}}><input type="range" min={1} max={maxFort} value={Math.min(fortAmt,maxFort)} onChange={e=>setFortAmt(parseInt(e.target.value))} style={{width:130,accentColor:'#29b6f6'}}/><span style={{fontSize:18,fontWeight:900,color:'#29b6f6',minWidth:24}}>{Math.min(fortAmt,maxFort)}</span><button onClick={executeFortify} className="btn" style={{padding:'6px 16px',fontSize:12,background:'#0a2e4a',color:'#29b6f6',border:'1px solid #29b6f6',borderRadius:6}}>Move</button></div>)}
+      {isMyTurn&&phase==='attack'&&!combat&&<button onClick={endAttacks} className="btn" style={{padding:'7px 20px',fontSize:13,background:'#0a2e4a',color:'#29b6f6',border:'1px solid #29b6f6',borderRadius:8}}>End Attacks →</button>}
+      {isMyTurn&&phase==='fortify'&&<button onClick={endTurn} className="btn" style={{padding:'7px 20px',fontSize:13,background:'#0a3a20',color:'#69f0ae',border:'1px solid #69f0ae',borderRadius:8}}>End Turn →</button>}
+    </div>
+  </div>);
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<HonduranIsles/>);
+</script></body></html>
