@@ -1,0 +1,15 @@
+*{box-sizing:border-box;margin:0;padding:0}html,body{height:100%;overflow:hidden;background:#07101e}
+body{font-family:'Cinzel',serif;color:#e8e0d0}
+@keyframes diceShake{0%{transform:rotate(-12deg)scale(1.1)}100%{transform:rotate(12deg)scale(0.9)}}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:.85}}
+@keyframes slideUp{from{transform:translateY(30px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes narratorPulse{0%,100%{box-shadow:0 0 8px rgba(255,213,79,.2)}50%{box-shadow:0 0 20px rgba(255,213,79,.5)}}
+@keyframes legendGlow{0%,100%{text-shadow:0 0 6px currentColor}50%{text-shadow:0 0 14px currentColor}}
+@keyframes bonusPulse{0%,100%{opacity:.7}50%{opacity:1}}
+@keyframes conquestFlash{0%{opacity:.8}100%{opacity:0}}
+@keyframes fortifyShimmer{0%{stroke-dashoffset:0}100%{stroke-dashoffset:20}}
+@keyframes selPulse{0%,100%{stroke-opacity:.6;stroke-width:3}50%{stroke-opacity:1;stroke-width:4.5}}
+.modal{animation:slideUp .25s ease-out}
+.btn{cursor:pointer;font-family:'Cinzel',serif;font-weight:700;border-radius:8px;transition:filter .15s,transform .1s}
+.btn:hover{filter:brightness(1.25);transform:translateY(-1px)}.btn:active{transform:translateY(0)}
+::-webkit-scrollbar{width:6px}::-webkit-scrollbar-track{background:#0a1628}::-webkit-scrollbar-thumb{background:#2a4060;border-radius:3px}
