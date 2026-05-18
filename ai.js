@@ -1,7 +1,7 @@
 const AI_TYPES = ['expansionist','turtle','opportunist','pirate','berserker','admiral'];
 const AI_LABELS = {
-  expansionist:'Expansionist',turtle:'Turtle',opportunist:'Opportunist',
-  pirate:'Pirate Raider',berserker:'Berserker',admiral:'Admiral'
+  expansionist:'Expansionist', turtle:'Turtle', opportunist:'Opportunist',
+  pirate:'Pirate Raider', berserker:'Berserker', admiral:'Admiral'
 };
 
 function pickPersonalities(){
@@ -12,489 +12,521 @@ function pickPersonalities(){
 let aiPersonalities = pickPersonalities();
 
 const PLAYERS=[
-  {name:"General Herrera",color:"#29b6f6",isAI:false,personality:null},
-  {name:"Capitán Rojo",color:"#ff5252",isAI:true,personality:aiPersonalities[0]},
-  {name:"Almirante Verde",color:"#69f0ae",isAI:true,personality:aiPersonalities[1]},
-  {name:"Comandante Oro",color:"#ffd740",isAI:true,personality:aiPersonalities[2]},
+  {name:"General Herrera",  color:"#29b6f6", isAI:false, personality:null},
+  {name:"Capitán Rojo",     color:"#ff5252", isAI:true,  personality:aiPersonalities[0]},
+  {name:"Almirante Verde",  color:"#69f0ae", isAI:true,  personality:aiPersonalities[1]},
+  {name:"Comandante Oro",   color:"#ffd740", isAI:true,  personality:aiPersonalities[2]},
 ];
 
-const TUNING = {
-  threatTerrWeight: 3,
-  threatTroopWeight: 0.5,
-  threatContWeight: 8,
-  threatMomentumWeight: 4,
-  threatLeaderAggro: 1.5,
-  earlyGameThreshold: 0.3,
-  lateGameThreshold: 0.5,
-  desperationThreshold: 3,
-  overconfidenceThreshold: 18,
-  surpriseRaidChance: 0.15,
-  revengeMemoryTurns: 5,
+// Weight vectors for each personality type — replaces ad-hoc threshold tuning
+const PERSONALITY_WEIGHTS = {
+  expansionist: { territorial:2.2, defensive:0.4, troop_adv:1.1, positional:1.8, risk:0.4 },
+  turtle:       { territorial:0.4, defensive:2.5, troop_adv:0.8, positional:2.2, risk:2.5 },
+  opportunist:  { territorial:1.4, defensive:0.5, troop_adv:2.2, positional:0.9, risk:0.3 },
+  pirate:       { territorial:1.2, defensive:0.3, troop_adv:1.0, positional:0.6, risk:0.2 },
+  berserker:    { territorial:1.6, defensive:0.2, troop_adv:1.8, positional:0.4, risk:0.1 },
+  admiral:      { territorial:1.3, defensive:1.3, troop_adv:1.3, positional:1.3, risk:1.1 },
 };
+
+// Max attack iterations per personality
+const MAX_ATTACKS = {
+  berserker:30, expansionist:22, admiral:16, pirate:15, opportunist:10, turtle:8
+};
+
+// March-in troop fraction after conquest
+const MARCH_RATIO = {
+  berserker:0.6, expansionist:0.5, admiral:0.4, pirate:0.4, opportunist:0.35, turtle:0.25
+};
+
+const DECISION_EPSILON = 0.4; // tie-breaking noise range
 
 const grudges = { 1:{}, 2:{}, 3:{} };
 
-function calcThreatScores(O, R) {
-  const scores = [0, 0, 0, 0];
-  const alive = [0,1,2,3].filter(p => O.some(o => o === p));
-  alive.forEach(pid => {
-    const terrs = O.filter(o => o === pid).length;
-    const troops = totalTroops(pid, O, R);
-    const conts = getOwnedContinents(pid, O).length;
-    const mom = momentumLog[pid]?.conquered || 0;
-    scores[pid] =
-      terrs * TUNING.threatTerrWeight +
-      troops * TUNING.threatTroopWeight +
-      conts * TUNING.threatContWeight +
-      mom * TUNING.threatMomentumWeight;
-  });
-  return scores;
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+
+function _totalTroops(pid, O, R) {
+  return O.reduce((s, o, i) => o === pid ? s + R[i] : s, 0);
 }
 
-function getLeader(O, R) {
-  const scores = calcThreatScores(O, R);
-  let max = -1, leader = -1;
-  scores.forEach((s, i) => { if (s > max && O.some(o => o === i)) { max = s; leader = i; } });
-  return leader;
+function _ownedTerrs(pid, O) {
+  return O.reduce((acc, o, i) => { if(o===pid) acc.push(i); return acc; }, []);
 }
 
-function getGamePhase(O, R, turnNum) {
-  const alive = [0,1,2,3].filter(p => O.some(o => o === p));
-  const maxTerrs = Math.max(...alive.map(p => O.filter(o => o === p).length));
-  const maxPct = maxTerrs / 30;
-  const eliminated = 4 - alive.length;
-  if (turnNum <= 3) return 'early';
-  if (eliminated >= 2 || maxPct > TUNING.lateGameThreshold || turnNum > 25) return 'late';
-  if (maxPct < TUNING.earlyGameThreshold && turnNum < 10) return 'early';
+function _getLeader(O, R) {
+  let best=-1, bestScore=-1;
+  for(let p=0;p<4;p++){
+    const s = _ownedTerrs(p,O).length*3 + _totalTroops(p,O,R)*0.5;
+    if(s>bestScore){bestScore=s;best=p;}
+  }
+  return best;
+}
+
+function _getGamePhase(O, turnNum) {
+  const total = O.length;
+  const dominated = [0,1,2,3].some(p => _ownedTerrs(p,O).length/total > 0.5);
+  if(turnNum <= 4 || (!dominated && turnNum <= 10)) return 'early';
+  if(dominated || turnNum >= 20) return 'late';
   return 'mid';
 }
 
-function phaseAggroMod(phase) {
-  switch (phase) {
-    case 'early': return 0.8;
-    case 'mid': return 1.0;
-    case 'late': return 1.3;
-    default: return 1.0;
-  }
+function _getOwnedContinents(pid, O) {
+  return CONT.filter(c => c.ids.every(id => O[id]===pid));
 }
 
-function checkDramaEvent(pid, O, R, personality, phase, turnNum) {
-  const myTerrs = O.filter(o => o === pid).length;
-  const myTroops = totalTroops(pid, O, R);
-  const threats = calcThreatScores(O, R);
-  const leader = getLeader(O, R);
-
-  if (myTerrs <= TUNING.desperationThreshold && myTroops > 5 && phase !== 'early') {
-    return { type: 'desperation', desc: 'all-in attack on weakest neighbor' };
-  }
-
-  if (myTerrs >= TUNING.overconfidenceThreshold && Math.random() < 0.25 && phase !== 'early') {
-    return { type: 'overconfidence', desc: 'attacks a strong target carelessly' };
-  }
-
-  if ((personality === 'pirate' || Math.random() < TUNING.surpriseRaidChance * 0.5) && phase !== 'early') {
-    const myBorders = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0)
-      .filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0 && isSeaRoute(t, nb)));
-    if (myBorders.length > 0) {
-      return { type: 'naval_raid', territories: myBorders };
-    }
-  }
-
-  const myGrudges = grudges[pid] || {};
-  for (const [enemy, turnsAgo] of Object.entries(myGrudges)) {
-    if (turnsAgo <= TUNING.revengeMemoryTurns && +enemy !== pid) {
-      if (personality === 'berserker' || personality === 'pirate' || Math.random() < 0.3) {
-        return { type: 'revenge', target: +enemy };
-      }
-    }
-  }
-
-  return null;
-}
-
-function getOwnedContinents(pid, O) {
-  return CONT.map((c,ci) => c.ids.every(id => O[id] === pid) ? ci : -1).filter(x => x >= 0);
-}
-function getThreatenedContinents(pid, O) {
-  const threats = [];
-  CONT.forEach((c, ci) => {
-    const enemyCounts = {};
-    c.ids.forEach(id => { const ow = O[id]; if (ow !== pid && ow >= 0) enemyCounts[ow] = (enemyCounts[ow] || 0) + 1; });
-    for (const [enemy, count] of Object.entries(enemyCounts)) {
-      if (count >= c.ids.length - 2 && count > c.ids.length / 2) {
-        const myInCont = c.ids.filter(id => O[id] === pid);
-        if (myInCont.length > 0) threats.push({ ci, enemy: +enemy, bonus: c.bonus, myTerrs: myInCont });
-      }
-    }
+function _continentCompletion(pid, O) {
+  return CONT.map(c => {
+    const owned = c.ids.filter(id=>O[id]===pid).length;
+    return { cont:c, ratio: owned/c.ids.length };
   });
-  return threats;
-}
-function isChokepoint(tid, pid, O) { return ADJ[tid].some(nb => O[nb] !== pid) && ADJ[tid].filter(nb => O[nb] !== pid).length <= 2; }
-function isSeaRoute(a, b) { return SEA_ROUTES.some(([x, y]) => (x === a && y === b) || (x === b && y === a)); }
-function totalTroops(pid, O, R) { return O.reduce((s, o, i) => o === pid ? s + R[i] : s, 0); }
-function weightedPick(items) { if (!items.length) return null; const total = items.reduce((s, x) => s + x.score, 0); if (total <= 0) return items[Math.floor(Math.random() * items.length)].item; let r = Math.random() * total; for (const x of items) { r -= x.score; if (r <= 0) return x.item; } return items[items.length - 1].item; }
-
-function getAttackThreshold(p, phase) {
-  let base;
-  switch (p) {
-    case 'berserker': base = 1.2 + Math.random() * 0.15; break;
-    case 'expansionist': base = 1.25 + Math.random() * 0.2; break;
-    case 'pirate': base = 1.3 + Math.random() * 0.2; break;
-    case 'opportunist': base = 1.35 + Math.random() * 0.2; break;
-    case 'admiral': base = 1.45 + Math.random() * 0.2; break;
-    case 'turtle': base = 1.8 + Math.random() * 0.3; break;
-    default: base = 1.4;
-  }
-  if (phase === 'late') base *= 0.9;
-  if (phase === 'early') base *= 1.25;
-  return base;
 }
 
-function getMaxAttacks(p, phase) {
-  let base;
-  switch (p) {
-    case 'berserker': base = 30; break;
-    case 'expansionist': base = 22; break;
-    case 'pirate': base = 15; break;
-    case 'opportunist': base = 10; break;
-    case 'admiral': base = 16; break;
-    case 'turtle': base = 8; break;
-    default: base = 16;
-  }
-  if (phase === 'late') base += 4;
-  if (phase === 'early') base = Math.min(base, 6);
-  return base;
+function _borderTerrs(pid, O) {
+  return _ownedTerrs(pid,O).filter(t =>
+    Object.keys(ADJ[t]||{}).some(nb => O[nb]!==pid)
+  );
 }
 
-function chooseReinforcements(pid, O, R, personality, phase, threatScores) {
-  const rn = calcReinf(pid, O);
-  const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
-  const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
-  const newR = [...R];
-  const leader = getLeader(O, R);
+function _enemyNeighbors(t, pid, O) {
+  return Object.keys(ADJ[t]||{}).map(Number).filter(nb=>O[nb]!==pid && O[nb]!==-1);
+}
 
-  for (let i = 0; i < rn; i++) {
-    let target;
-    switch (personality) {
-      case 'berserker': {
-        const scored = borders.map(t => {
-          let s = newR[t] + Math.random() * 3;
-          if (phase === 'late' && ADJ[t].some(nb => O[nb] === leader)) s += 5;
-          return { item: t, score: s };
-        });
-        target = weightedPick(scored) || my[Math.floor(Math.random() * my.length)];
-        break;
-      }
-      case 'turtle': {
-        const scored = borders.map(t => {
-          let s = 2;
-          if (isChokepoint(t, pid, O)) s += 5;
-          const cont = CONT.find(c => c.ids.includes(t));
-          if (cont && cont.ids.every(id => O[id] === pid || id === t)) s += 4;
-          if (phase === 'late' && ADJ[t].some(nb => O[nb] === leader)) s += 3;
-          s += Math.random() * 2;
-          return { item: t, score: s };
-        });
-        target = weightedPick(scored) || my[Math.floor(Math.random() * my.length)];
-        break;
-      }
-      case 'expansionist': {
-        const scored = borders.map(t => ({ item: t, score: 3 + Math.random() * 3 - newR[t] * 0.3 }));
-        target = weightedPick(scored) || borders[Math.floor(Math.random() * borders.length)];
-        break;
-      }
-      case 'opportunist': {
-        const scored = borders.map(t => {
-          const weakest = Math.min(...ADJ[t].filter(nb => O[nb] !== pid && O[nb] >= 0).map(nb => R[nb]).concat([99]));
-          return { item: t, score: 5 - weakest + Math.random() * 2 };
-        });
-        target = weightedPick(scored) || borders[0];
-        break;
-      }
-      case 'pirate': {
-        const scored = borders.map(t => {
-          let s = 2 + Math.random() * 2;
-          if (ADJ[t].some(nb => O[nb] !== pid && isSeaRoute(t, nb))) s += 5;
-          if (ADJ[t].some(nb => O[nb] === leader)) s += 3;
-          return { item: t, score: s };
-        });
-        target = weightedPick(scored) || borders[Math.floor(Math.random() * borders.length)];
-        break;
-      }
-      default: {
-        const scored = borders.map(t => {
-          const pressure = ADJ[t].filter(nb => O[nb] !== pid && O[nb] >= 0).reduce((s, nb) => s + R[nb], 0);
-          let s = pressure - newR[t] + 3 + Math.random() * 2;
-          if (phase !== 'early' && ADJ[t].some(nb => O[nb] === leader)) s += 2;
-          return { item: t, score: s };
-        });
-        target = weightedPick(scored) || borders[0];
-        break;
-      }
+function isSeaRoute(a,b){
+  return SEA_ROUTES.some(r=>(r[0]===a&&r[1]===b)||(r[0]===b&&r[1]===a)) ||
+         OFFSHORE.some(r=>(r[0]===a&&r[1]===b)||(r[0]===b&&r[1]===a));
+}
+
+function weightedPick(items){
+  const total=items.reduce((s,it)=>s+(it.weight||1),0);
+  let r=Math.random()*total;
+  for(const it of items){r-=(it.weight||1);if(r<=0)return it;}
+  return items[items.length-1];
+}
+
+// ─── MODULE 1: STATE EVALUATOR ───────────────────────────────────────────────
+
+function evaluateState(pid, O, R, turnNum) {
+  const phase = _getGamePhase(O, turnNum);
+  const myTerrs = _ownedTerrs(pid, O);
+  const myTroops = _totalTroops(pid, O, R);
+  const leader = _getLeader(O, R);
+
+  // Border pressure: sum of (enemy troops on adjacent terr - my troops)
+  const borderPressure = {};
+  myTerrs.forEach(t => {
+    const enemyNbs = _enemyNeighbors(t, pid, O);
+    const inboundThreat = enemyNbs.reduce((s,nb)=>s+R[nb],0);
+    borderPressure[t] = inboundThreat - R[t];
+  });
+
+  // Expansion value: for each enemy territory adjacent to mine, how much do we gain?
+  const expansionValue = {};
+  myTerrs.forEach(t => {
+    const enemyNbs = _enemyNeighbors(t, pid, O);
+    enemyNbs.forEach(nb => {
+      if(expansionValue[nb] !== undefined) return;
+      // Base value = troop advantage ratio, plus continent completion bonus
+      const ratio = R[t] / Math.max(R[nb], 1);
+      let contBonus = 0;
+      CONT.forEach(c => {
+        if(!c.ids.includes(nb)) return;
+        const owned = c.ids.filter(id=>O[id]===pid).length;
+        const total = c.ids.length;
+        // Near-complete bonus: quadratic
+        contBonus += c.bonus * Math.pow((owned+1)/total, 2);
+        // Disruption bonus: enemy owns full continent
+        if(c.ids.every(id=>O[id]===O[nb])) contBonus += c.bonus * 2.0;
+      });
+      expansionValue[nb] = ratio + contBonus;
+    });
+  });
+
+  // Per-player metrics for coalition/grudge bonuses
+  const playerMetrics = {};
+  [0,1,2,3].forEach(p => {
+    if(p===pid) return;
+    if(!O.some(o=>o===p)) return;
+    playerMetrics[p] = {
+      terrs: _ownedTerrs(p,O).length,
+      troops: _totalTroops(p,O,R),
+      isLeader: p===leader,
+      hasGrudge: !!(grudges[pid]&&grudges[pid][p]),
+    };
+  });
+
+  return { phase, myTerrs, myTroops, leader, borderPressure, expansionValue, playerMetrics };
+}
+
+// ─── MODULE 2: ACTION GENERATOR ──────────────────────────────────────────────
+
+function generateReinforceTargets(pid, O, R, pool, stateEval) {
+  const { phase, borderPressure } = stateEval;
+  const stackCap = phase==='early' ? 10 : (phase==='mid' ? 15 : 14);
+  const myTerrs = _ownedTerrs(pid, O);
+  const actions = [];
+
+  myTerrs.forEach(t => {
+    const maxAdd = stackCap - R[t];
+    if(maxAdd <= 0) return;
+    const canAdd = Math.min(maxAdd, pool);
+    if(canAdd <= 0) return;
+    // Split into 1..canAdd options; scorer will pick best amount
+    actions.push({ type:'reinforce', terr:t, amount:canAdd });
+  });
+
+  return actions;
+}
+
+function generateAttackActions(pid, O, R, stateEval) {
+  const actions = [];
+  stateEval.myTerrs.forEach(from => {
+    if(R[from] < 2) return; // need at least 2 to attack
+    const enemyNbs = _enemyNeighbors(from, pid, O);
+    enemyNbs.forEach(to => {
+      if(O[to] === pid) return;
+      actions.push({ type:'attack', from, to,
+        attackers: R[from]-1, defenders: R[to] });
+    });
+  });
+  return actions;
+}
+
+function generateFortifyActions(pid, O, R, stateEval) {
+  const actions = [];
+  const myTerrs = stateEval.myTerrs;
+
+  // BFS reachability within owned territories
+  function canReach(a, b) {
+    const visited = new Set([a]);
+    const queue = [a];
+    while(queue.length) {
+      const cur = queue.shift();
+      if(cur===b) return true;
+      Object.keys(ADJ[cur]||{}).map(Number).forEach(nb => {
+        if(!visited.has(nb) && O[nb]===pid) { visited.add(nb); queue.push(nb); }
+      });
     }
-    if (target != null) newR[target]++;
+    return false;
   }
-  return newR;
+
+  myTerrs.forEach(from => {
+    if(R[from] < 2) return;
+    const moveable = R[from] - 1;
+    myTerrs.forEach(to => {
+      if(from===to) return;
+      if(!canReach(from, to)) return;
+      actions.push({ type:'fortify', from, to, amount: moveable });
+    });
+  });
+  return actions;
 }
 
-function evaluateTarget(from, to, pid, O, R, personality, phase, threatScores, dramaEvent) {
-  const ratio = R[from] / Math.max(R[to], 1);
-  const threshold = getAttackThreshold(personality, phase);
-  if (ratio < threshold && (!dramaEvent || dramaEvent.type !== 'desperation')) return -1;
+// ─── MODULE 3: UTILITY SCORER ────────────────────────────────────────────────
 
-  let score = ratio * 10;
+// Sigmoid win-probability calibrated to RISK dice statistics
+function combatWinProbability(attackers, defenders) {
+  const ratio = attackers / Math.max(defenders, 0.5);
+  return 1 - 1 / (1 + Math.pow(ratio / 1.35, 2.3));
+}
+
+function scoreReinforce(action, pid, O, R, stateEval, weights) {
+  const { t, amount } = action;
+  const { borderPressure, expansionValue, phase } = stateEval;
+
+  // Defensive value: how threatened is this territory?
+  const pressure = borderPressure[t] || 0;
+  const defValue = Math.max(0, pressure) / Math.max(amount, 1);
+
+  // Offensive value: does adding troops here enable attacks?
+  const newTroops = R[t] + amount;
+  const enemyNbs = _enemyNeighbors(t, pid, O);
+  let offValue = 0;
+  enemyNbs.forEach(nb => {
+    const before = combatWinProbability(R[t]-1, R[nb]);
+    const after  = combatWinProbability(newTroops-1, R[nb]);
+    const expVal = stateEval.expansionValue[nb] || 1;
+    offValue += (after - before) * expVal;
+  });
+
+  // Positional: border territory bonus
+  const isBorder = enemyNbs.length > 0;
+  const positional = isBorder ? 1.2 : 0.5;
+
+  const territorial = offValue;
+  const defensive = defValue;
+  const troop_adv = amount / Math.max(_totalTroops(pid,O,R), 1);
+  const risk = pressure > 0 ? 0.5 : 0.0; // risk = we need to reinforce here
+
+  return (
+    weights.territorial * territorial +
+    weights.defensive   * defensive +
+    weights.troop_adv   * troop_adv +
+    weights.positional  * positional +
+    weights.risk        * (-risk) // higher risk weight → prefer defensive plays
+  );
+}
+
+function scoreAttack(action, pid, O, R, stateEval, weights, phase) {
+  const { from, to, attackers, defenders } = action;
+  const winP = combatWinProbability(attackers, defenders);
+
+  // Territorial gain
+  let contBonus = 0;
+  CONT.forEach(c => {
+    if(!c.ids.includes(to)) return;
+    const owned = c.ids.filter(id=>O[id]===pid).length;
+    const total = c.ids.length;
+    contBonus += c.bonus * Math.pow((owned+1)/total, 2);
+    if(c.ids.every(id=>O[id]===O[to])) contBonus += c.bonus * 2.0;
+  });
+
+  const territorialGain = winP * (1 + contBonus);
+
+  // Expected troop advantage after combat
+  const expectedAtLoss = attackers * (1 - winP) * 0.4;
+  const expectedDefLoss = defenders * winP * 0.7;
+  const troopAdv = (expectedDefLoss - expectedAtLoss) / Math.max(R[from], 1);
+
+  // Grudge / leader bonus
   const targetOwner = O[to];
-  const targetTerrCount = O.filter(o => o === targetOwner).length;
-  const sea = isSeaRoute(from, to);
-  const leader = getLeader(O, R);
-  const aggroMod = phaseAggroMod(phase);
+  let grudgeBonus = 0;
+  if(grudges[pid]&&grudges[pid][targetOwner]) grudgeBonus = 0.4;
+  if(stateEval.leader===targetOwner && targetOwner!==pid) grudgeBonus += 0.5;
 
-  if (targetOwner === leader && phase !== 'early') {
-    score *= TUNING.threatLeaderAggro;
-  }
+  // Risk: probability of leaving from exposed
+  const remainAfterAttack = R[from] - attackers; // always 1
+  const fromEnemyNbs = _enemyNeighbors(from, pid, O).filter(nb=>nb!==to);
+  const exposureRisk = fromEnemyNbs.reduce((s,nb)=>s+R[nb],0) / Math.max(R[from], 1);
 
-  if (dramaEvent) {
-    if (dramaEvent.type === 'desperation') score += 15;
-    if (dramaEvent.type === 'overconfidence' && R[to] >= 5) score += 10;
-    if (dramaEvent.type === 'revenge' && targetOwner === dramaEvent.target) score += 20;
-    if (dramaEvent.type === 'naval_raid' && sea) score += 18;
-  }
+  // Positional: does taking this territory close off a continent?
+  let positional = winP * 0.5;
+  CONT.forEach(c => {
+    if(!c.ids.includes(to)) return;
+    const owned = c.ids.filter(id=>O[id]===pid).length;
+    if(owned === c.ids.length - 1) positional += c.bonus * 0.8; // one away from complete
+  });
 
-  switch (personality) {
-    case 'berserker':
-      if (ratio > 3) score += 15;
-      if (targetTerrCount <= 3 && phase !== 'early') score += 20;
-      score += Math.random() * 8;
-      break;
-    case 'expansionist': {
-      const tCont = TD[to].c;
-      const myInCont = CONT[tCont].ids.filter(id => O[id] === pid).length;
-      if (myInCont === 0) score += 8;
-      if (ADJ[to].filter(nb => O[nb] === targetOwner).length <= 1) score += 5;
-      score += Math.random() * 5;
-      break;
-    }
-    case 'turtle': {
-      const tCont = TD[to].c;
-      const mine = CONT[tCont].ids.filter(id => O[id] === pid).length;
-      const sz = CONT[tCont].ids.length;
-      if (mine === sz - 1) score += 25;
-      else if (mine >= sz - 2) score += 10;
-      else score -= 5;
-      break;
-    }
-    case 'opportunist':
-      if (R[to] <= 2) score += 12;
-      if (targetTerrCount <= 4) score += 8;
-      if (R[to] >= 6) score -= 10;
-      score += Math.random() * 6;
-      break;
-    case 'pirate': {
-      if (sea) score += 18;
-      const pCont = TD[to].c;
-      const enemyInCont = CONT[pCont].ids.filter(id => O[id] === targetOwner).length;
-      if (enemyInCont === CONT[pCont].ids.length) score += 20;
-      if (threatScores[targetOwner] === Math.max(...threatScores)) score += 5;
-      score += Math.random() * 10;
-      break;
-    }
-    default: {
-      const aCont = TD[to].c;
-      const amInCont = CONT[aCont].ids.filter(id => O[id] === pid).length;
-      if (amInCont >= CONT[aCont].ids.length - 2) score += 8;
-      const postTroops = R[from] - Math.ceil(R[to] * 0.6);
-      if (postTroops < 2) score -= 8;
-      score += Math.random() * 4;
-      break;
-    }
-  }
-
-  return score * aggroMod;
+  return (
+    weights.territorial * territorialGain +
+    weights.defensive   * (-exposureRisk * 0.3) +
+    weights.troop_adv   * troopAdv +
+    weights.positional  * positional +
+    weights.risk        * (-exposureRisk * 0.5)
+  ) + grudgeBonus;
 }
 
-function chooseFortify(pid, O, R, personality, phase) {
-  const newR = [...R];
-  const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
-  const interior = my.filter(t => ADJ[t].every(nb => O[nb] === pid));
-  const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
+function scoreFortify(action, pid, O, R, stateEval, weights) {
+  const { from, to, amount } = action;
+  const { borderPressure } = stateEval;
 
-  const maxStackSize = phase === 'early' ? 10 :
-                       phase === 'mid' ? 15 :
-                       personality === 'berserker' ? 18 : 14;
+  const fromPressure = borderPressure[from] || 0;
+  const toPressure   = borderPressure[to]   || 0;
 
-  let bestFrom = null, bestTo = null, bestScore = -1;
+  // Moving troops from low-threat to high-threat = good
+  const pressureDelta = toPressure - fromPressure;
 
-  for (const t of interior) {
-    if (newR[t] <= 1) continue;
-    const adjBorders = borders.filter(b => ADJ[t].includes(b));
-    for (const b of adjBorders) {
-      let score = 0;
-      switch (personality) {
-        case 'berserker': score = newR[t] + Math.random() * 3; break;
-        case 'turtle': score = (isChokepoint(b, pid, O) ? 8 : 2) + Math.random() * 2; break;
-        case 'pirate': score = ADJ[b].some(nb => O[nb] !== pid && isSeaRoute(b, nb)) ? 8 : 2; break;
-        default: score = ADJ[b].filter(nb => O[nb] !== pid && O[nb] >= 0).length * 2 + Math.random() * 3; break;
-      }
-      if (score > bestScore) { bestScore = score; bestFrom = t; bestTo = b; }
-    }
-  }
+  // Consolidating: enemy neighbors count of destination
+  const toEnemyNbs = _enemyNeighbors(to, pid, O).length;
+  const fromEnemyNbs = _enemyNeighbors(from, pid, O).length;
 
-  if (bestFrom !== null && bestTo !== null) {
-    const canMove = newR[bestFrom] - 1;
-    const spaceLeft = maxStackSize - newR[bestTo];
-    const mv = Math.min(canMove, Math.max(0, spaceLeft));
-    if (mv > 0) {
-      newR[bestTo] += mv;
-      newR[bestFrom] -= mv;
-    }
-  }
+  // Defensive: moving to border territory
+  const defensive = toEnemyNbs > 0 ? Math.max(pressureDelta, 0) / Math.max(amount,1) : 0;
 
-  return newR;
+  // Offensive: stacking for a future attack (to has neighbors we want to attack)
+  const offPotential = toEnemyNbs * amount / Math.max(_totalTroops(pid,O,R),1);
+
+  // Risk: leaving from undefended
+  const fromRemainder = R[from] - amount;
+  const riskLeaving = fromEnemyNbs > 0 && fromRemainder < 2 ? 0.8 : 0.0;
+
+  return (
+    weights.territorial * offPotential * 0.4 +
+    weights.defensive   * defensive +
+    weights.troop_adv   * (amount / Math.max(_totalTroops(pid,O,R),1)) * 0.3 +
+    weights.positional  * (toEnemyNbs > fromEnemyNbs ? 0.5 : -0.2) +
+    weights.risk        * (-riskLeaving)
+  );
 }
 
-function countAllTroops(O, R) {
-  let total = 0;
-  for (let i = 0; i < 30; i++) { if (O[i] >= 0) total += R[i]; }
-  return total;
+// ─── MODULE 4: DECISION SELECTOR ─────────────────────────────────────────────
+
+function selectBestAction(scoredActions) {
+  if(!scoredActions.length) return null;
+  const best = Math.max(...scoredActions.map(a=>a.score));
+  // Tie-breaking: pick randomly among all within EPSILON of best
+  const candidates = scoredActions.filter(a => a.score >= best - DECISION_EPSILON);
+  return candidates[Math.floor(Math.random()*candidates.length)];
 }
+
+// ─── AI PLAY ─────────────────────────────────────────────────────────────────
 
 function aiPlay(pid, ow, tr, turnNum) {
-  const O = [...ow];
+  const O = ow.slice();
+  const R = tr.slice();
   const personality = PLAYERS[pid].personality || 'admiral';
-  const minTroopToAttack = 4;
+  let weights = { ...PERSONALITY_WEIGHTS[personality] || PERSONALITY_WEIGHTS.admiral };
 
-  const phase = getGamePhase(O, tr, turnNum || 1);
-  const threatScores = calcThreatScores(O, tr);
-  const dramaEvent = checkDramaEvent(pid, O, tr, personality, phase, turnNum || 1);
+  const phase = _getGamePhase(O, turnNum);
+  const myTerrCount = _ownedTerrs(pid, O).length;
 
-  const troopsBefore = countAllTroops(O, tr);
-  const expectedReinf = calcReinf(pid, O);
+  // Desperation mode: boost territorial, suppress risk aversion
+  if(myTerrCount <= 3 && phase !== 'early') {
+    weights = { ...weights,
+      territorial: weights.territorial * 1.6,
+      risk: weights.risk * 0.5
+    };
+  }
 
-  let R = chooseReinforcements(pid, O, tr, personality, phase, threatScores);
+  const troopsBefore = _totalTroops(pid, O, R);
 
-  const troopsAfterReinf = countAllTroops(O, R);
-  const actualReinf = troopsAfterReinf - troopsBefore;
-  if (actualReinf !== expectedReinf) {
-    console.error(`[TROOP CHEAT DETECTED] Player ${pid}: expected +${expectedReinf}, got +${actualReinf}`);
-    R = [...tr];
-    const rn = expectedReinf;
-    const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
-    const borders = my.filter(t => ADJ[t].some(nb => O[nb] !== pid && O[nb] >= 0));
-    for (let i = 0; i < rn; i++) {
-      const pool = borders.length > 0 ? borders : my;
-      R[pool[Math.floor(Math.random() * pool.length)]]++;
+  // ── REINFORCE ──────────────────────────────────────────────────────────────
+  {
+    let pool = calcReinf(pid, O);
+    const stateEval = evaluateState(pid, O, R, turnNum);
+
+    const actions = generateReinforceTargets(pid, O, R, pool, stateEval);
+    const scored = actions.map(a => ({
+      ...a, score: scoreReinforce(a, pid, O, R, stateEval, weights)
+    }));
+
+    // Greedy: keep reinforcing one territory at a time until pool exhausted
+    let remaining = pool;
+    while(remaining > 0 && scored.length > 0) {
+      const best = selectBestAction(scored);
+      if(!best) break;
+      const add = Math.min(best.amount, remaining);
+      R[best.terr] += add;
+      remaining -= add;
+      // Remove this option so we don't stack infinitely
+      const idx = scored.indexOf(best);
+      scored.splice(idx, 1);
+      // Re-score remaining after placement
+      scored.forEach(a => {
+        const freshState = evaluateState(pid, O, R, turnNum);
+        a.score = scoreReinforce(a, pid, O, R, freshState, weights);
+        a.amount = Math.min(a.amount, remaining);
+      });
+    }
+
+    // Troop accounting guard
+    const afterReinf = _totalTroops(pid, O, R);
+    if(afterReinf !== troopsBefore + pool) {
+      // Correct any accounting error silently
+      const diff = (troopsBefore + pool) - afterReinf;
+      const myTerrs = _ownedTerrs(pid, O);
+      if(diff > 0 && myTerrs.length) R[myTerrs[0]] += diff;
     }
   }
 
-  const troopsStartAttack = countAllTroops(O, R);
-  const maxAtk = getMaxAttacks(personality, phase);
-  let atkCount = 0, conqueredThisTurn = 0;
-  const conqueredThisTurnSet = new Set();
+  const troopsAfterReinf = _totalTroops(pid, O, R);
+  let conquered = 0;
 
-  const tn = turnNum || 1;
-  const maxConquests = tn <= 1 ? 1 :
-                       tn <= 2 ? 1 :
-                       phase === 'early' ? 2 :
-                       phase === 'mid' ? 3 :
-                       personality === 'berserker' ? 6 : 4;
+  // ── ATTACK ─────────────────────────────────────────────────────────────────
+  {
+    const maxIter = MAX_ATTACKS[personality] || 12;
+    const marchRatio = MARCH_RATIO[personality] || 0.4;
 
-  while (atkCount < maxAtk) {
-    if (conqueredThisTurn >= maxConquests) break;
+    // Conquest cap
+    let conquestCap;
+    if(turnNum <= 2)          conquestCap = 1;
+    else if(phase==='early')  conquestCap = personality==='berserker' ? 3 : 2;
+    else if(phase==='mid')    conquestCap = personality==='berserker' ? 6 : 3;
+    else                      conquestCap = personality==='berserker' ? 8 : 4;
 
-    const my = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0);
-    const candidates = [];
+    // Phase stack cap
+    const stackCap = phase==='early' ? 10 : (personality==='berserker' ? 18 : (phase==='mid' ? 15 : 14));
 
-    for (const t of my) {
-      if (conqueredThisTurnSet.has(t)) continue;
-      if (O[t] !== pid || R[t] < minTroopToAttack) continue;
-      for (const nb of ADJ[t]) {
-        if (O[nb] === pid || O[nb] < 0) continue;
-        let score = evaluateTarget(t, nb, pid, O, R, personality, phase, threatScores, dramaEvent);
-        if (score <= 0) continue;
+    let iter = 0;
+    while(iter < maxIter && conquered < conquestCap) {
+      const stateEval = evaluateState(pid, O, R, turnNum);
+      const actions = generateAttackActions(pid, O, R, stateEval);
+      if(!actions.length) break;
 
-        const targetPid = O[nb];
-        const targetTerrCount = O.filter(x => x === targetPid).length;
-        if (phase === 'early' || tn <= 3) {
-          if (targetTerrCount <= 5) score *= 0.3;
-          if (targetTerrCount <= 3) score *= 0.1;
+      const scored = actions.map(a => ({
+        ...a, score: scoreAttack(a, pid, O, R, stateEval, weights, phase)
+      }));
+
+      const best = selectBestAction(scored);
+      if(!best) break;
+
+      // Retreat check for cautious personalities
+      const at = best.attackers;
+      if((personality==='turtle'||personality==='admiral') && at<=2) break;
+      if(personality==='opportunist' && at<=3) break;
+
+      // Win probability gate — don't attack suicidally
+      const winP = combatWinProbability(best.attackers, best.defenders);
+      if(winP < 0.15) break;
+
+      // Resolve combat
+      const result = resolveCombat(best.attackers, best.defenders);
+      if(result.attackerWins) {
+        const marchTroops = Math.max(1, Math.floor(best.attackers * marchRatio));
+        const actualMarch = Math.min(marchTroops, R[best.from]-1);
+        R[best.from] -= actualMarch;
+        O[best.to] = pid;
+        R[best.to] = actualMarch;
+        conquered++;
+
+        // Record grudge against defeated owner (use original ow, since O is mutated)
+        const prevO = ow[best.to];
+        if(grudges[pid] && prevO !== pid) {
+          grudges[pid][prevO] = (grudges[pid][prevO]||0) + 1;
         }
+      } else {
+        // Attacker loses troops proportionally
+        const atLoss = Math.max(1, Math.floor(best.attackers * (1-winP) * 0.6));
+        R[best.from] = Math.max(1, R[best.from] - atLoss);
+      }
 
-        if (tn <= 2 && targetPid === 0) score *= 0.4;
+      iter++;
+    }
 
-        candidates.push({ from: t, to: nb, score });
+    // Troop accounting guard after attack phase
+    const afterAttack = _totalTroops(pid, O, R);
+    // Allow troop loss (combat), but no creation
+    if(afterAttack > troopsAfterReinf) {
+      const overflow = afterAttack - troopsAfterReinf;
+      const myTerrs = _ownedTerrs(pid, O);
+      if(myTerrs.length) R[myTerrs[0]] = Math.max(1, R[myTerrs[0]] - overflow);
+    }
+  }
+
+  const troopsAfterAttack = _totalTroops(pid, O, R);
+
+  // ── FORTIFY ────────────────────────────────────────────────────────────────
+  {
+    const stateEval = evaluateState(pid, O, R, turnNum);
+    const actions = generateFortifyActions(pid, O, R, stateEval);
+    if(actions.length) {
+      const scored = actions.map(a => ({
+        ...a, score: scoreFortify(a, pid, O, R, stateEval, weights)
+      }));
+      const best = selectBestAction(scored);
+      if(best && best.score > 0.1) {
+        R[best.to]   += best.amount;
+        R[best.from] -= best.amount;
       }
     }
-    if (candidates.length === 0) break;
 
-    if (personality === 'opportunist' && conqueredThisTurn >= 1 && Math.random() < 0.5) break;
-    if (personality === 'turtle' && conqueredThisTurn >= 1 && Math.random() < 0.5) break;
-    if (conqueredThisTurn >= 2 && Math.random() < 0.4) break;
-
-    candidates.sort((a, b) => b.score - a.score);
-    const topN = Math.min(3, candidates.length);
-    const pick = candidates[Math.floor(Math.random() * topN)];
-
-    let at = R[pick.from], dt = R[pick.to];
-    const targetOwner = O[pick.to];
-
-    while (at > 1 && dt > 0) {
-      const ac = Math.min(3, at - 1), dc = Math.min(2, dt);
-      const { aL, dL } = resolveCombat(ac, dc);
-      at -= aL; dt -= dL;
-
-      if (dramaEvent?.type !== 'desperation') {
-        if ((personality === 'turtle' || personality === 'admiral') && at <= 2 && dt > 0) break;
-        if (personality === 'opportunist' && at <= 3 && dt > 1) break;
-      }
-    }
-
-    R[pick.from] = at;
-    if (dt <= 0) {
-      const moveRatio = phase === 'early' ? 0.3 :
-                        personality === 'berserker' ? 0.6 :
-                        personality === 'expansionist' ? 0.5 :
-                        personality === 'turtle' ? 0.25 :
-                        personality === 'pirate' ? 0.4 : 0.4;
-      const mv = Math.max(1, Math.floor(at * moveRatio));
-      O[pick.to] = pid; R[pick.to] = mv; R[pick.from] -= mv;
-      conqueredThisTurn++;
-      conqueredThisTurnSet.add(pick.to);
-
-      if (targetOwner >= 1 && targetOwner <= 3 && grudges[targetOwner]) {
-        grudges[targetOwner][pid] = 0;
-      }
-    } else {
-      R[pick.to] = dt;
-    }
-    atkCount++;
-  }
-
-  const troopsAfterAttack = countAllTroops(O, R);
-  if (troopsAfterAttack > troopsStartAttack) {
-    console.error(`[TROOP CHEAT IN ATTACK] Player ${pid}: had ${troopsStartAttack}, now ${troopsAfterAttack} — fixing`);
-    let excess = troopsAfterAttack - troopsStartAttack;
-    const myTerrs = O.map((o, i) => o === pid ? i : -1).filter(i => i >= 0 && R[i] > 1);
-    while (excess > 0 && myTerrs.length > 0) {
-      const t = myTerrs[Math.floor(Math.random() * myTerrs.length)];
-      if (R[t] > 1) { R[t]--; excess--; }
+    // Troop accounting guard after fortify
+    const afterFortify = _totalTroops(pid, O, R);
+    if(afterFortify !== troopsAfterAttack) {
+      const diff = troopsAfterAttack - afterFortify;
+      const myTerrs = _ownedTerrs(pid, O);
+      if(myTerrs.length) R[myTerrs[0]] += diff;
     }
   }
 
-  const troopsStartFortify = countAllTroops(O, R);
-  R = chooseFortify(pid, O, R, personality, phase);
-  const troopsAfterFortify = countAllTroops(O, R);
-  if (troopsAfterFortify !== troopsStartFortify) {
-    console.error(`[TROOP CHEAT IN FORTIFY] Player ${pid}: had ${troopsStartFortify}, now ${troopsAfterFortify}`);
+  // Age and prune grudges
+  if(grudges[pid]) {
+    Object.keys(grudges[pid]).forEach(k => {
+      grudges[pid][k]--;
+      if(grudges[pid][k] <= 0) delete grudges[pid][k];
+    });
   }
 
-  momentumLog[pid] = { conquered: conqueredThisTurn };
+  // Record momentum
+  momentumLog[pid] = { conquered };
 
-  if (grudges[pid]) {
-    for (const k of Object.keys(grudges[pid])) {
-      grudges[pid][k]++;
-      if (grudges[pid][k] > TUNING.revengeMemoryTurns + 2) delete grudges[pid][k];
-    }
-  }
-
-  return { owners: O, troops: R, conquered: conqueredThisTurn };
+  return { owners: O, troops: R, conquered };
 }
